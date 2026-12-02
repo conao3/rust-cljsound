@@ -1,0 +1,16 @@
+.PHONY: check
+check:
+	nix fmt -- --ci
+	cargo clippy --locked --all-targets -- -D warnings
+	lake -d lean build --wfail
+	git diff --exit-code -- .leanfran lean
+	@test -z "$$(git ls-files --others --exclude-standard -- .leanfran lean)"
+	cargo test --locked
+
+.PHONY: audit
+audit:
+	lake -d audit build --wfail
+
+.PHONY: check-oracle
+check-oracle:
+	clojure -Srepro -M:oracle
