@@ -212,6 +212,9 @@ impl<'a> Resolver<'a> {
 
     fn map(&self, n: Node<'_>, env: &mut Vec<&'a str>, depth: usize) -> Expr {
         let nodes = forms(n);
+        if has_splice(&nodes) {
+            return unchecked("reader-conditional");
+        }
         let (pairs, remainder) = nodes.as_chunks::<2>();
         if !remainder.is_empty() {
             return unchecked("incomplete-map");
@@ -235,6 +238,9 @@ impl<'a> Resolver<'a> {
 
     fn list(&self, n: Node<'_>, env: &mut Vec<&'a str>, depth: usize) -> Expr {
         let nodes = forms(n);
+        if has_splice(&nodes) {
+            return unchecked("reader-conditional");
+        }
         let Some((&head, args)) = nodes.split_first() else {
             return unchecked("unsupported-empty-list");
         };
@@ -315,6 +321,9 @@ impl<'a> Resolver<'a> {
             return unchecked("invalid-let");
         }
         let entries = forms(bindings);
+        if has_splice(&entries) {
+            return unchecked("reader-conditional");
+        }
         let (pairs, remainder) = entries.as_chunks::<2>();
         if !remainder.is_empty() || pairs.len() > MAX_SEQUENCE {
             return unchecked("invalid-let-bindings");
@@ -384,6 +393,10 @@ fn forms(n: Node<'_>) -> Vec<Node<'_>> {
         .into_iter()
         .filter(|n| n.kind() != "dis_expr")
         .collect()
+}
+
+fn has_splice(nodes: &[Node<'_>]) -> bool {
+    nodes.iter().any(|n| n.kind() == "splicing_read_cond_lit")
 }
 
 fn span(n: Node<'_>) -> Span {

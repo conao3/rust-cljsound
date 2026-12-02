@@ -44,3 +44,13 @@ fn namespace_bindings_only_affect_current_and_later_forms() {
         [V::DefiniteTypeError { .. }, _, V::Unchecked { .. }, V::DefiniteTypeError { .. }]
     ));
 }
+
+#[test]
+fn reader_splices_do_not_count_as_single_arguments() {
+    for source in ["(inc #?@(:clj []) 1)", "(:n #?@(:clj [{:n 1} 0]))"] {
+        assert!(matches!(
+            &verdicts(source)[..],
+            [V::Unchecked { reason }] if reason == "reader-conditional"
+        ));
+    }
+}
