@@ -1,31 +1,55 @@
 # cljsound
 
-A foundation for a Clojure type checker and standalone diagnostics and Hover
-language server. **cljsound** combines **Clojure** and **soundness**: the goal is
-to prove that an expression accepted by the checker cannot raise a modeled
-type error.
+A Clojure type checker with diagnostics and hover over LSP. **cljsound**
+combines **Clojure** and **soundness**: the Lean proof rules out modeled type
+errors for expressions that the checker accepts.
 
-The current build provides a Clojure parser, a Lean-verified byte-span helper,
-and the development checks below. It does not yet provide source-level type
-checking, diagnostics, or Hover.
+## Usage
+
+```sh
+cljsound check check-file --path example.clj --mode standalone --output json
+cljsound server run-server --mode parallel
+```
+
+The default mode is `parallel`. Use it with `clojure-lsp` to focus on
+diagnostics based on map lookup, branches, and local bindings. Use
+`standalone` to include direct errors such as `(inc "s")`. An LSP client can
+override the command-line mode with `initializationOptions.mode`.
+
+`(let [m {:n 7}] (inc (get m :n)))` is accepted. If the map stores `nil`
+at `:n`, a default does not replace that value, so `inc` reports a definite
+type error. If a branch can yield a Long or a string, `inc` reports a possible
+type error. Unresolved code is unchecked. Definite errors produce exit status
+1 in the CLI; possible errors are warnings.
+
+To register cljsound as an add-on in Emacs with `lsp-mode`:
+
+```elisp
+(with-eval-after-load 'lsp-mode
+  (lsp-register-client
+   (make-lsp-client
+    :new-connection (lsp-stdio-connection '("cljsound" "server" "run-server"))
+    :activation-fn (lsp-activate-on "clojure")
+    :add-on? t
+    :server-id 'cljsound)))
+```
 
 ## Proof scope
 
-The first planned proof covers JVM Clojure 1.12.7 literals, local variables,
+The proof models JVM Clojure 1.12.7 literals, local variables,
 closed keyword maps with required and absent keys, local `let`, `if`, `some?`,
 two- and three-argument `get`, keyword lookup, and Long `inc`. For that fragment,
-an accepted expression is intended to terminate without a modeled type error
+an accepted expression terminates without a modeled type error
 and to preserve its inferred type if it returns a value. Value-dependent
-runtime errors such as Long overflow are distinct from type errors. The current
-Lean theorem checks only half-open byte-span membership.
+runtime errors such as Long overflow are distinct from type errors.
 
-The proof will not cover the full reader, general calls and closures, arbitrary
+The proof does not cover the full reader, general calls and closures, arbitrary
 macroexpansion, or forms whose names or inputs cannot be resolved.
 
 ## Trusted computing base
 
 The Lean theorem is about the formal model, not arbitrary Clojure source.
-The end-to-end claim will additionally rely on:
+The end-to-end claim also relies on:
 
 - The Lean 4 kernel and the stated semantics and typing definitions. Agreement
   with JVM Clojure is an assumption checked by differential tests, not a theorem
@@ -51,9 +75,9 @@ nix develop --command make check-oracle
 ```
 
 `make check` runs formatting, lint, the Lean proof build, generated-file checks,
-and Rust tests. Set `git config core.hooksPath .githooks` to run it before local
-commits. `make audit` runs the separate Lean mutation audit. `make check-oracle`
-runs the pinned JVM Clojure smoke cases; Lean/JVM differential checks are not
-implemented yet.
+and Rust tests, including the same AST in Lean and generated Rust. Set
+`git config core.hooksPath .githooks` to run it before local commits.
+`make audit` runs the separate Lean mutation audit. `make check-oracle`
+compares Lean's evaluator with the pinned JVM Clojure runtime.
 
 Licensed under Apache-2.0.

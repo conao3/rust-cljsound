@@ -16,6 +16,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@v32.1.0
-      - run: nix develop --command make check
+      - run: nix develop --command make check audit check-oracle
       - run: nix build
       - run: nix run . -- --version

@@ -6,6 +6,7 @@ check:
 	git diff --exit-code -- .leanfran lean
 	@test -z "$$(git ls-files --others --exclude-standard -- .leanfran lean)"
 	cargo test --locked
+	cargo test --locked --test parity -- --ignored
 
 .PHONY: audit
 audit:
@@ -13,4 +14,8 @@ audit:
 
 .PHONY: check-oracle
 check-oracle:
-	clojure -Srepro -M:oracle
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	  lake -d lean env lean --run "$(CURDIR)/tests/Oracle.lean" > "$$tmp/model"; \
+	  clojure -Srepro -M:oracle > "$$tmp/jvm"; \
+	  diff -u "$$tmp/model" "$$tmp/jvm"; \
+	  echo "Clojure 1.12.7 and Lean agree on $$(wc -l < "$$tmp/model") cases"

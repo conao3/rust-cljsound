@@ -1,0 +1,91 @@
+use std::process::Command;
+
+use cljsound::checker::generated::{
+    CljsoundCoreExpr as E, CljsoundSpan as Span, CljsoundTy as T, CljsoundVerdict as V,
+    check_module, hover_at,
+};
+
+fn tag(v: V) -> String {
+    match v {
+        V::Accepted { ty: T::Int64 } => "accepted:Int64".into(),
+        V::Accepted { ty: T::Nil } => "accepted:Nil".into(),
+        V::DefiniteTypeError {
+            code,
+            expected: T::Int64,
+            actual: T::Nil,
+        } => format!("definite:{code}:Nil"),
+        V::PossibleTypeError {
+            code,
+            expected: T::Int64,
+            actual: T::Union { left, right },
+            ty: T::Int64,
+        } if matches!((left.as_ref(), right.as_ref()), (T::Int64, T::Str)) => {
+            format!("possible:{code}:Int64|String")
+        }
+        V::Unchecked { reason } => format!("unchecked:{reason}"),
+        other => panic!("unexpected verdict: {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "requires Lake and Lean; make check runs this test"]
+fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let lean = Command::new("lake")
+        .current_dir(root)
+        .args([
+            "-d",
+            "lean",
+            "env",
+            "lean",
+            "--run",
+            &format!("{root}/tests/Parity.lean"),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        lean.status.success(),
+        "{}",
+        String::from_utf8_lossy(&lean.stderr)
+    );
+
+    let inc = |arg| E::Inc { arg: Box::new(arg) };
+    let at = |start, stop, expr| E::At {
+        span: Span { start, stop },
+        expr: Box::new(expr),
+    };
+    let checked = check_module(vec![
+        at(0, 12, inc(at(5, 6, E::Int64 { value: 7 }))),
+        inc(E::Nil),
+        inc(E::IfE {
+            test: Box::new(E::Bool { value: false }),
+            yes: Box::new(E::Int64 { value: 7 }),
+            no: Box::new(E::Str { value: "s".into() }),
+        }),
+        E::Unchecked {
+            reason: "external".into(),
+        },
+        E::Get {
+            map: Box::new(E::Entry {
+                key: "n".into(),
+                value: Box::new(E::Nil),
+                rest: Box::new(E::EmptyMap),
+            }),
+            key: Box::new(E::Kw { name: "n".into() }),
+            fallback: Box::new(E::Int64 { value: 0 }),
+        },
+    ]);
+    let (verdicts, findings): (Vec<_>, Vec<_>) = checked.into_iter().unzip();
+    let mut lines: Vec<_> = verdicts.into_iter().map(tag).collect();
+    let findings: Vec<_> = findings.into_iter().flatten().collect();
+    for cursor in [4, 5, 6, 12] {
+        lines.push(match hover_at(findings.clone(), cursor) {
+            Some(f) => format!("{}:{}:{}", f.span.start, f.span.stop, tag(f.verdict)),
+            None => "not-found".into(),
+        });
+    }
+    assert_eq!(
+        String::from_utf8(lean.stdout).unwrap(),
+        format!("{}\n", lines.join("\n"))
+    );
+}

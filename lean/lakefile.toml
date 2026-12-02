@@ -1,5 +1,9 @@
 name = "cljsound"
-defaultTargets = ["LeanRustGen"]
+defaultTargets = ["LeanRustGen", "Cljsound"]
+
+[[lean_lib]]
+name = "Cljsound"
+globs = ["Cljsound.+"]
 
 [[lean_lib]]
 name = "LeanRustGen"
