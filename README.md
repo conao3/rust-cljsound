@@ -66,6 +66,9 @@ The end-to-end claim also relies on:
 
 The mutation audit and JVM tests are separate checks, not additional proofs.
 
+See the [M1 corpus evaluation](docs/corpus-evaluation.md) for real-file
+diagnostics, hover coverage, and the gaps to address in M2.
+
 ## Development
 
 ```sh
