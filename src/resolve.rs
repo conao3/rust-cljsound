@@ -41,7 +41,7 @@ impl<'a> Resolver<'a> {
             if form.kind() != "list_lit" {
                 continue;
             }
-            let parts = forms(form);
+            let parts = namespace_forms(form);
             let Some(head) = parts.first().and_then(|n| self.symbol(*n)) else {
                 continue;
             };
@@ -53,11 +53,11 @@ impl<'a> Resolver<'a> {
                         continue;
                     }
                     for clause in clauses.iter().filter(|n| n.kind() == "list_lit") {
-                        let opts = forms(*clause);
+                        let opts = namespace_forms(*clause);
                         match opts.first().map(|n| self.text(*n)) {
                             Some(":refer-clojure") => {
                                 for pair in opts[1..].as_chunks::<2>().0 {
-                                    let names: Vec<_> = forms(pair[1])
+                                    let names: Vec<_> = namespace_forms(pair[1])
                                         .into_iter()
                                         .filter_map(|n| self.binding(n))
                                         .collect();
@@ -125,7 +125,7 @@ impl<'a> Resolver<'a> {
             if !matches!(spec.kind(), "vec_lit" | "list_lit") {
                 continue;
             }
-            let parts = forms(spec);
+            let parts = namespace_forms(spec);
             let args = parts.get(1..).unwrap_or_default();
             if args.first().is_some_and(|n| n.kind() != "kwd_lit") {
                 pending.extend(args);
@@ -137,7 +137,7 @@ impl<'a> Resolver<'a> {
                 .iter()
                 .filter(|pair| self.text(pair[0]) == ":rename")
             {
-                for [from, to] in forms(pair[1]).as_chunks::<2>().0 {
+                for [from, to] in namespace_forms(pair[1]).as_chunks::<2>().0 {
                     if let (Some(from), Some(to)) = (self.binding(*from), self.binding(*to)) {
                         renamed.insert(from, to);
                     }
@@ -150,7 +150,7 @@ impl<'a> Resolver<'a> {
                 if self.text(pair[1]) == ":all" {
                     self.all_excluded = true;
                 } else {
-                    for node in forms(pair[1]) {
+                    for node in namespace_forms(pair[1]) {
                         if let Some(name) = self.binding(node) {
                             self.excluded.insert(*renamed.get(name).unwrap_or(&name));
                         }
@@ -230,6 +230,9 @@ impl<'a> Resolver<'a> {
     }
 
     fn map(&self, n: Node<'_>, env: &mut Vec<&'a str>, depth: usize) -> Expr {
+        if n.child_by_field_name("meta").is_some() || n.child_by_field_name("old_meta").is_some() {
+            return unchecked("unsupported-metadata");
+        }
         let nodes = forms(n);
         if has_splice(&nodes) {
             return unchecked("reader-conditional");
@@ -410,7 +413,14 @@ fn children(n: Node<'_>) -> Vec<Node<'_>> {
 fn forms(n: Node<'_>) -> Vec<Node<'_>> {
     children(n)
         .into_iter()
-        .filter(|n| !matches!(n.kind(), "dis_expr" | "meta_lit" | "old_meta_lit"))
+        .filter(|n| n.kind() != "dis_expr")
+        .collect()
+}
+
+fn namespace_forms(n: Node<'_>) -> Vec<Node<'_>> {
+    forms(n)
+        .into_iter()
+        .filter(|n| !matches!(n.kind(), "meta_lit" | "old_meta_lit"))
         .collect()
 }
 
@@ -419,7 +429,7 @@ fn has_reader_conditional(nodes: &[Node<'_>]) -> bool {
     while let Some(node) = pending.pop() {
         match node.kind() {
             "read_cond_lit" | "splicing_read_cond_lit" => return true,
-            "list_lit" | "vec_lit" | "map_lit" => pending.extend(forms(node)),
+            "list_lit" | "vec_lit" | "map_lit" => pending.extend(namespace_forms(node)),
             _ => {}
         }
     }

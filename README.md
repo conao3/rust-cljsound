@@ -44,8 +44,9 @@ terminates without a modeled type error and preserves its inferred type if it
 returns a value. Value-dependent
 runtime errors such as Long overflow are distinct from type errors.
 
-The proof does not cover the full reader, general calls and closures, arbitrary
-macroexpansion, or forms whose names or inputs cannot be resolved.
+The proof does not cover the full reader, computed metadata, general calls and
+closures, arbitrary macroexpansion, or forms whose names or inputs cannot be
+resolved.
 
 ## Trusted computing base
 

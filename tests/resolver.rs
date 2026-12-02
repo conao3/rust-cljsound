@@ -23,6 +23,15 @@ fn binding_metadata_does_not_change_the_symbol_name() {
 }
 
 #[test]
+fn computed_map_metadata_is_outside_the_checked_fragment() {
+    let source = r#"(let [m ^{:note (inc "s")} {:n 1}] (inc (get m :n)))"#;
+    assert!(matches!(
+        &verdicts(source)[..],
+        [V::Unchecked { reason }] if reason == "unsupported-metadata"
+    ));
+}
+
+#[test]
 fn prefix_imports_can_rename_core_names() {
     let source = "(ns example (:require (clojure [string :refer [upper-case] :rename {upper-case inc}])))\n(inc \"text\")";
     assert!(matches!(
