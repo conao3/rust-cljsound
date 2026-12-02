@@ -1,8 +1,8 @@
 use std::process::Command;
 
 use cljsound::checker::generated::{
-    CljsoundCoreExpr as E, CljsoundSpan as Span, CljsoundTy as T, CljsoundVerdict as V,
-    check_module, hover_at,
+    CljsoundCollectionOp as C, CljsoundCoreExpr as E, CljsoundNumericOp as N, CljsoundSpan as Span,
+    CljsoundTy as T, CljsoundVerdict as V, check_module, hover_at,
 };
 
 fn tag(v: V) -> String {
@@ -74,13 +74,52 @@ fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
             key: Box::new(E::Kw { name: "n".into() }),
             fallback: Box::new(E::Int64 { value: 0 }),
         },
+        E::Collection {
+            op: C::Count,
+            arg: Box::new(E::Conj {
+                coll: Box::new(E::VectorCons {
+                    value: Box::new(E::Nil),
+                    rest: Box::new(E::EmptyVector),
+                }),
+                item: Box::new(E::Str { value: "s".into() }),
+            }),
+        },
+        E::Get {
+            map: Box::new(E::Assoc {
+                map: Box::new(E::Nil),
+                key: Box::new(E::Kw { name: "n".into() }),
+                value: Box::new(E::Numeric {
+                    op: N::Add,
+                    left: Box::new(E::Int64 { value: 4 }),
+                    right: Box::new(E::Int64 { value: 2 }),
+                }),
+            }),
+            key: Box::new(E::Kw { name: "n".into() }),
+            fallback: Box::new(E::Nil),
+        },
+        E::AssumeInputs {
+            inputs: vec![T::Int64],
+            body: Box::new(at(
+                20,
+                27,
+                inc(E::Var {
+                    index: 0usize.into(),
+                }),
+            )),
+        },
     ]);
     let (verdicts, findings): (Vec<_>, Vec<_>) = checked.into_iter().unzip();
     let mut lines: Vec<_> = verdicts.into_iter().map(tag).collect();
     let findings: Vec<_> = findings.into_iter().flatten().collect();
-    for cursor in [4, 5, 6, 12] {
+    for cursor in [4, 5, 6, 12, 20] {
         lines.push(match hover_at(findings.clone(), cursor) {
-            Some(f) => format!("{}:{}:{}", f.span.start, f.span.stop, tag(f.verdict)),
+            Some(f) => format!(
+                "{}:{}:{}:{}",
+                f.span.start,
+                f.span.stop,
+                tag(f.verdict),
+                f.contract
+            ),
             None => "not-found".into(),
         });
     }

@@ -1,9 +1,42 @@
 namespace Cljsound
 
+inductive CollectionOp where
+  | first | rest | next | count
+  deriving Repr, DecidableEq
+
+inductive NumericOp where
+  | add | sub | mul | lt | le | gt | ge | eq
+  deriving Repr, DecidableEq
+
+def NumericOp.name : NumericOp → String
+  | .add => "+"
+  | .sub => "-"
+  | .mul => "*"
+  | .lt => "<"
+  | .le => "<="
+  | .gt => ">"
+  | .ge => ">="
+  | .eq => "=="
+
 structure Span where
   start : UInt64
   stop : UInt64
   deriving Repr, DecidableEq
+
+inductive Ty where
+  | never
+  | nil
+  | bool
+  | int64
+  | str
+  | kw
+  | kwLit (name : String)
+  | hmapNil
+  | hmapCons (key : String) (value rest : Ty)
+  | vector (elem : Ty)
+  | seq (elem : Ty)
+  | union (left right : Ty)
+  deriving Repr, BEq, DecidableEq
 
 inductive CoreExpr where
   | at (span : Span) (expr : CoreExpr)
@@ -17,7 +50,14 @@ inductive CoreExpr where
   | var (index : Nat)
   | emptyMap
   | entry (key : String) (value rest : CoreExpr)
+  | emptyVector
+  | vectorCons (value rest : CoreExpr)
+  | collection (op : CollectionOp) (arg : CoreExpr)
+  | numeric (op : NumericOp) (left right : CoreExpr)
+  | conj (coll item : CoreExpr)
+  | assoc (map key value : CoreExpr)
   | letE (binder : Span) (value body : CoreExpr)
+  | assumeInputs (inputs : List Ty) (body : CoreExpr)
   | seq (first rest : CoreExpr)
   | ifE (test yes no : CoreExpr)
   | someQ (arg : CoreExpr)

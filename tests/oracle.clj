@@ -25,7 +25,45 @@
    ["true-branch" '(if 0 "then" "else")]
    ["some-nil" '(some? nil)]
    ["some-false" '(some? false)]
-   ["eager-default" '(get {:n 7} :n (inc "7"))]])
+   ["eager-default" '(get {:n 7} :n (inc "7"))]
+   ["if-let-false" '(if-let [x false] x "else")]
+   ["if-let-shadow" '(let [x 8] (if-let [x nil] x x))]
+   ["if-some-false" '(if-some [x false] x "else")]
+   ["when-let-body" '(when-let [x 7] 0 (inc x))]
+   ["when-let-nil" '(when-let [x nil] (inc nil))]
+   ["first-empty" '(first [])]
+   ["first-value" '(first [7])]
+   ["rest-nil" '(count (rest nil))]
+   ["rest-vector" '(first (rest [nil 8]))]
+   ["next-singleton" '(next [1])]
+   ["next-vector" '(first (next [nil 8]))]
+   ["count-utf16" '(count "a🐈")]
+   ["count-map" '(count {:n nil})]
+   ["assoc-replaces" '(:n (assoc {:n nil} :n 5))]
+   ["assoc-inserts" '(:n (assoc nil :n 5))]
+   ["conj-vector" '(first (conj [1] 2))]
+   ["conj-seq" '(first (conj (rest nil) 2))]
+   ["conj-nil" '(first (conj nil 5))]
+   ["add" '(+ 4 3)]
+   ["add-overflow" '(+ 9223372036854775807 1)]
+   ["negate" '(- 4)]
+   ["subtract" '(- 12 3 2)]
+   ["add-empty" '(+)]
+   ["add-unary" '(+ 4)]
+   ["mul-overflow" '(* 9223372036854775807 2)]
+   ["mul" '(* 5 -2)]
+   ["mul-empty" '(*)]
+   ["lt" '(< -1 0)]
+   ["le" '(<= 1 1)]
+   ["gt" '(> -4 9)]
+   ["ge" '(>= 9 4)]
+   ["eq" '(== 9 9)]
+   ["lt-unary" '(< "not a number")]
+   ["lt-chain" '(< 1 2 3)]
+   ["add-type-error" '(+ "7" 2)]
+   ["lt-arity" '(<)]
+   ["contract-present-key" '(inc (:n {:n 0}))]
+   ["contract-absent-key" '(inc (:typo {:n 0}))]])
 
 (defn arity-outcome [form]
   (str "type-error:" (if (keyword? (first form)) "keyword lookup" (first form))))
@@ -39,13 +77,17 @@
             :cause (str (type root))
             :message (ex-message root)}))))
 
+(defn type-error-outcome [form]
+  (let [head (first form)]
+    (str "type-error:" (if (#{'+ '- '* '< '<= '> '>= '==} head) head 'inc))))
+
 (defn observe [label form]
   (try
     (let [value (eval form)]
       (cond
         (nil? value) "nil"
         (instance? Boolean value) (str "bool:" value)
-        (instance? Long value) (str "long:" value)
+        (int? value) (str "int:" value)
         (string? value) (str "string:" value)
         :else (throw (ex-info "Unexpected value" {:form form :value value}))))
     (catch ArithmeticException e
@@ -53,10 +95,10 @@
       "overflow")
     (catch ClassCastException e
       (report-failure label :execution e)
-      "type-error:inc")
+      (type-error-outcome form))
     (catch NullPointerException e
       (report-failure label :execution e)
-      "type-error:inc")
+      (type-error-outcome form))
     (catch clojure.lang.ArityException e
       (report-failure label :execution e)
       (arity-outcome form))

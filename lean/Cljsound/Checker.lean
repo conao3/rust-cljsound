@@ -14,6 +14,7 @@ structure Finding where
   verdict : Verdict
   diagnostic : Bool := false
   contextual : Bool := false
+  contract : Bool := false
   deriving Repr, DecidableEq
 
 structure Inference where
@@ -56,7 +57,7 @@ def withType (a : Inference) (f : Ty → Inference) : Inference :=
   | verdict => { result (blocked verdict) with findings := a.findings }
 
 def child (span : Span) (a : Inference) : Inference :=
-  { a with findings := ⟨span, a.verdict, a.diagnostic, a.contextual⟩ :: a.findings
+  { a with findings := ⟨span, a.verdict, a.diagnostic, a.contextual, false⟩ :: a.findings
            diagnostic := false }
 
 def contextArg : CoreExpr → Bool
@@ -64,9 +65,31 @@ def contextArg : CoreExpr → Bool
   | .var _ | .get .. | .ifE .. | .letE .. => true
   | _ => false
 
+def numericResult (op : NumericOp) (a b : Ty) (contextual : Bool) : Inference :=
+  let actual := if intCoverage a = .all then b
+    else if intCoverage b = .all then a else join a b
+  match (intCoverage a).product (intCoverage b) with
+  | .empty => result (.accepted .never)
+  | .all => result (.accepted op.resultTy)
+  | .none =>
+    { result (.definiteTypeError op.name (some .int64) (some actual)) with
+      diagnostic := true, contextual }
+  | .mixed =>
+    { result (.possibleTypeError op.name (some .int64) (some actual) (some op.resultTy)) with
+      diagnostic := true, contextual }
+
+def Finding.markContract (f : Finding) : Finding := { f with contract := true }
+
+theorem Finding.markContract_spec (f : Finding) :
+    f.markContract = { f with contract := true } := rfl
+
 def infer (env : TEnv) : CoreExpr → Inference
   | .at span expr => child span (infer env expr)
   | .unchecked why => result (.unchecked why)
+  | .assumeInputs inputs body =>
+    { result (.unchecked "definition") with
+      findings := (infer (inputs.map some) body).findings.map
+        Finding.markContract }
   | .wrongArity op count =>
     { result (.definiteTypeError (op ++ "-arity:" ++ toString count) none none) with
         diagnostic := true }
@@ -84,12 +107,51 @@ def infer (env : TEnv) : CoreExpr → Inference
     withType (infer env rest) fun b =>
       if mapShape b then result (.accepted (.hmapCons key a b))
       else result (.unchecked "invalid-map-ast")
+  | .emptyVector => result (.accepted (.vector .never))
+  | .vectorCons value rest =>
+    let a := infer env value
+    let b := infer env rest
+    let checked := withType a fun elem => withType b fun tail =>
+      match tail with
+      | .vector items => result (.accepted (.vector (join elem items)))
+      | _ => result (.unchecked "invalid-vector-ast")
+    { checked with findings := a.findings ++ b.findings }
+  | .collection op arg => withType (infer env arg) fun ty =>
+    match collectionTy op ty with
+    | some out => result (.accepted out)
+    | none => result (.unchecked "collection-input")
+  | .numeric op left right =>
+    let a := infer env left
+    let b := infer env right
+    let checked := withType a fun l => withType b fun r =>
+      numericResult op l r (contextArg left || contextArg right)
+    { checked with findings := a.findings ++ b.findings }
+  | .conj coll item =>
+    let a := infer env coll
+    let b := infer env item
+    let checked := withType a fun l => withType b fun r =>
+      match conjTy r l with
+      | some out => result (.accepted out)
+      | none => result (.unchecked "conj-input")
+    { checked with findings := a.findings ++ b.findings }
+  | .assoc map key value =>
+    let a := infer env map
+    let b := infer env key
+    let c := infer env value
+    let checked := withType a fun m => withType b fun k => withType c fun v =>
+      match k with
+      | .kwLit name =>
+        match assocTy name v m with
+        | some out => result (.accepted out)
+        | none => result (.unchecked "assoc-input")
+      | _ => result (.unchecked "assoc-key")
+    { checked with findings := a.findings ++ b.findings ++ c.findings }
   | .letE binder value body =>
     let a := infer env value
     let ty := match a.verdict with | .accepted t => some t | _ => none
     let b := infer (ty :: env) body
     { (match ty with | some _ => b | none => result (blocked a.verdict)) with
-      findings := a.findings ++ ⟨binder, a.verdict, false, false⟩ :: b.findings }
+      findings := a.findings ++ ⟨binder, a.verdict, false, false, false⟩ :: b.findings }
   | .seq first rest =>
     let a := infer env first
     let b := infer env rest
@@ -120,6 +182,7 @@ def infer (env : TEnv) : CoreExpr → Inference
     let c := infer env fallback
     let checked := withType a fun m => withType b fun k => withType c fun d =>
         if mayIndexString m k then result (.unchecked "indexed-string-get")
+        else if mayIndexVector m k then result (.unchecked "indexed-vector-get")
         else result (.accepted (getTy m d k))
     { checked with findings := a.findings ++ b.findings ++ c.findings }
 
@@ -139,5 +202,10 @@ def limitVerdict : Verdict → Verdict
 
 def checkExpr (env : TEnv) (expr : CoreExpr) : Verdict :=
   limitVerdict (infer env expr).verdict
+
+theorem assumeInputs_findings (env : TEnv) (inputs : List Ty) (body : CoreExpr) :
+    (infer env (.assumeInputs inputs body)).findings =
+      (infer (inputs.map some) body).findings.map
+        (fun finding => { finding with contract := true }) := rfl
 
 end Cljsound

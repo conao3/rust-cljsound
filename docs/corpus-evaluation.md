@@ -131,3 +131,90 @@ Use an empty directory for the default config, or the pinned clojure-lsp root
 This uses the config from each checkout; it does not install dependencies or
 launch clojure-lsp. Compare findings by relative file path, line, column, and
 finding type, not raw paths or total lint counts.
+
+## M2 corpus reevaluation
+
+The same pinned corpora and single-site edits were used. All 75 unmodified
+files parse and produce no diagnostics in either mode. The leanfran mutation
+now reaches the checker, but parallel mode still suppresses direct errors
+such as `(inc nil)`. The clojure-lsp mutation needs an explicit closed-map
+input contract; reaching both vector elements is not enough to type the
+external parameter.
+
+| Corpus and input | Files | Parallel diagnostics, original → mutant | Standalone diagnostics, original → mutant | Exact typed target hovers, original → mutant |
+| --- | ---: | ---: | ---: | ---: |
+| clojure-lsp, unchanged inputs | 68 | 0 → 0 | 0 → 0 | 0 → 0 |
+| clojure-lsp, opt-in closed map | 68 | 0 → 1 | 0 → 1 | 4 → 3 |
+| leanfran | 7 | 0 → 0 | 0 → 1 | 0 → 0 |
+
+With the contract, the original `(:line position)` and `(inc (:line position))`
+both hover as `Int64 (under the Malli input contract)`. The mutated lookup
+hovers as `Nil` under that same assumption. Its enclosing increment has a
+definite type error. The leanfran increment hovers as `Unchecked: external
+input` in the original and as a definite type error in the mutant, even
+when parallel mode suppresses its published diagnostic. No new upstream bug
+is claimed. The clj-kondo results above are the M1 comparison, not a fresh
+clj-kondo run.
+
+### Call reach
+
+Each cell shows syntactic candidates / calls resolved by M2 / inferred result
+types on the unedited corpus **without** the Malli contract. An exact typed
+hover was found for every inferred result type in the contract variant; the
+contract adds two typed `inc` calls and two typed keyword lookups before
+mutation. The original corpora also have 93 and 13 exact typed expression
+hovers outside this call set, respectively; M2 counts vectors there too,
+unlike M1.
+
+| Call | clojure-lsp | leanfran |
+| --- | ---: | ---: |
+| `get` | 76 / 13 / 0 | 11 / 0 / 0 |
+| `inc` | 46 / 15 / 0 | 10 / 5 / 0 |
+| `some?` | 4 / 2 / 0 | 4 / 0 / 0 |
+| Keyword lookup | 972 / 99 / 0 | 96 / 8 / 0 |
+| `first` | 74 / 22 / 0 | 94 / 9 / 0 |
+| `rest` | 12 / 4 / 0 | 13 / 3 / 0 |
+| `next` | 3 / 2 / 0 | 5 / 0 / 0 |
+| `count` | 91 / 24 / 0 | 73 / 13 / 0 |
+| `assoc` | 141 / 25 / 0 | 16 / 8 / 0 |
+| `conj` | 86 / 5 / 0 | 21 / 8 / 0 |
+| `+` | 31 / 13 / 0 | 14 / 4 / 0 |
+| `-` | 24 / 9 / 0 | 11 / 4 / 0 |
+| `*` | 9 / 3 / 0 | 6 / 2 / 0 |
+| `<` | 14 / 2 / 0 | 24 / 12 / 0 |
+| `<=` | 13 / 1 / 0 | 7 / 0 / 0 |
+| `>` | 23 / 6 / 0 | 1 / 1 / 0 |
+| `>=` | 8 / 1 / 0 | 6 / 4 / 0 |
+| `==` | 0 / 0 / 0 | 4 / 1 / 0 |
+| **Total** | **1,627 / 246 / 0** | **416 / 82 / 0** |
+
+The largest remaining limits are unsupported calls (1,202 / 235), unknown
+external inputs (152 / 62), and unsupported destructuring (110 / 78). A
+resolved call is not necessarily typed: for example, resolving `first` does
+not give its input a collection type. Function results, destructured values,
+and loop local types cannot yet be inferred in these cases.
+
+### Stdio timings
+
+The same two files were tested with the Nix release binary on Linux x86-64.
+A local client alternated the edit and its revert, sent full-text changes,
+and requested hover at the increment. Each row has two warm-ups and 40
+measured changes. These are client round trips, not editor timings or a
+corpus-wide bound.
+
+| File | Input | Mode | Edit → diagnostic p95 | Hover p95 |
+| --- | --- | --- | ---: | ---: |
+| `shared.clj` | None | parallel | 5.302 ms | 0.393 ms |
+| `shared.clj` | None | standalone | 5.469 ms | 0.431 ms |
+| `shared.clj` | Malli contract | parallel | 3.171 ms | 0.397 ms |
+| `shared.clj` | Malli contract | standalone | 3.322 ms | 0.417 ms |
+| `runtime.clj` | None | parallel | 6.365 ms | 0.390 ms |
+| `runtime.clj` | None | standalone | 6.691 ms | 0.499 ms |
+
+To reproduce, use the corpus test above. For the opt-in pair, place this
+comment directly before `position->row-col` in **both** copies of
+`clojure_lsp/shared.clj`:
+
+```clojure
+; cljsound-input [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] :any]
+```

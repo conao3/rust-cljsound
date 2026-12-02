@@ -2,6 +2,91 @@ use cljsound::document::{Document, Mode};
 use cljsound::position::Position;
 
 #[test]
+fn closed_malli_input_contract_labels_hover_and_flags_absent_keys() {
+    let schema = "; cljsound-input [:=> [:cat [:map {:closed true} [:line :int]]] :any]\n";
+    let source = "(defn position [p] [(inc (:line p)) (inc (:lin p))])";
+    let doc = Document::check(format!("{schema}{source}"), 1).unwrap();
+    let hover = doc.hover(Position {
+        line: 1,
+        character: source.find("(inc").unwrap() as u32,
+    });
+    assert_eq!(
+        hover.unwrap().contents.value,
+        "Int64 (under the Malli input contract)"
+    );
+    for mode in [Mode::Parallel, Mode::Standalone] {
+        let diagnostics = doc.diagnostics(mode);
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "definite-type-error");
+        assert!(
+            diagnostics[0]
+                .message
+                .ends_with("(under the Malli input contract)")
+        );
+    }
+    for non_contract in [
+        String::new(),
+        schema.replace("true", "false"),
+        schema.replace("[:line :int]", "[:line {:optional true} :int]"),
+        schema.replace(":cat", ":*"),
+        format!("{schema}\n"),
+    ] {
+        let doc = Document::check(format!("{non_contract}{source}"), 1).unwrap();
+        assert!(doc.diagnostics(Mode::Standalone).is_empty());
+    }
+}
+
+#[test]
+fn recur_arguments_are_checked_without_inventing_loop_local_types() {
+    let source = "(loop [i 0] (cond (= i 1) 1 :else (recur (inc i) (inc nil))))";
+    let doc = Document::check(source.into(), 1).unwrap();
+    let diagnostics = doc.diagnostics(Mode::Standalone);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(
+        diagnostics[0].range.start.character as usize,
+        source.find("(inc nil)").unwrap()
+    );
+}
+
+#[test]
+fn if_some_keeps_false_and_narrows_the_bound_value() {
+    let source = "(if-some [x (if true false nil)] x :missing)";
+    let doc = Document::check(source.into(), 1).unwrap();
+    let hover = doc
+        .hover(Position {
+            line: 0,
+            character: source.find("] x").unwrap() as u32 + 2,
+        })
+        .unwrap();
+    assert_eq!(hover.contents.value, "Bool");
+}
+
+#[test]
+fn destructured_parameters_do_not_hide_independent_checks_or_resolve_shadowed_calls() {
+    let source = "(defn example [{:keys [inc]} [get]] (inc nil) (get nil) (clojure.core/inc nil))";
+    let doc = Document::check(source.into(), 1).unwrap();
+    let diagnostics = doc.diagnostics(Mode::Standalone);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code, "definite-type-error");
+    assert_eq!(
+        diagnostics[0].range.start.character as usize,
+        source.find("(clojure.core/inc").unwrap()
+    );
+}
+
+#[test]
+fn loop_locals_are_not_inferred_from_the_initializer() {
+    let source = "(loop [i \"text\"] (if flag (inc i) (inc nil)))";
+    let doc = Document::check(source.into(), 1).unwrap();
+    let diagnostics = doc.diagnostics(Mode::Standalone);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(
+        diagnostics[0].range.start.character as usize,
+        source.find("(inc nil)").unwrap()
+    );
+}
+
+#[test]
 fn lookup_checks_its_default_independently_of_the_map_type() {
     let source = "(defn example [m] (get m :present (inc \"text\")))";
     let doc = Document::check(source.into(), 1).unwrap();

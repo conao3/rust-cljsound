@@ -121,3 +121,24 @@ fn reader_splices_do_not_count_as_single_arguments() {
         ));
     }
 }
+
+#[test]
+fn binding_conditionals_preserve_shadowing_and_macro_resolution() {
+    let source = concat!(
+        "(let [x 7] (if-let [x nil] 1 (inc x)))\n",
+        "(let [x 7] (if-let [x x] (inc x) 0))\n",
+        "(let [when-let 0] (when-let [x 7] (inc x)))\n",
+        "(let [when-let 0] (clojure.core/when-let [x 7] 1 (inc x)))\n",
+        "(if-some [x #?@(:clj [1])] x)",
+    );
+    assert!(matches!(
+        &verdicts(source)[..],
+        [
+            V::Accepted { ty: T::Int64 },
+            V::Accepted { ty: T::Int64 },
+            V::Unchecked { reason },
+            V::Accepted { .. },
+            V::Unchecked { reason: splice },
+        ] if reason == "shadowed-or-unresolved-call" && splice == "reader-conditional"
+    ));
+}

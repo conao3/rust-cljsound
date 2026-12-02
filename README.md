@@ -22,6 +22,27 @@ type error. If a branch can yield a Long or a string, `inc` reports a possible
 type error. Unresolved code is unchecked. Definite errors produce exit status
 1 in the CLI; possible errors are warnings.
 
+### Opt-in Malli input contracts
+
+Place a `; cljsound-input` comment on the line before a single-arity
+`defn` or `defn-` with plain named parameters:
+
+```clojure
+; cljsound-input [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] :any]
+(defn position->row-col [position]
+  [(inc (:line position)) (inc (:character position))])
+```
+
+cljsound reads this Malli schema as data. It checks the body assuming that
+calls meet the input contract, and labels the resulting hovers and diagnostics.
+It does not check callers, run Malli, or check return types. The supported
+subset is a fixed `[:cat …]` input list with a `:any` result,
+`:int` (signed fixed-width integers in this model), `:boolean`, `:string`,
+`:keyword`, and closed maps of required keyword fields. Other schemas are
+ignored; cljsound does not treat an open map as proof of an absent key.
+
+### Emacs
+
 To register cljsound as an add-on in Emacs with `lsp-mode`:
 
 ```elisp
@@ -38,15 +59,21 @@ To register cljsound as an add-on in Emacs with `lsp-mode`:
 
 The proof models JVM Clojure 1.12.7 literals, local variables,
 closed keyword maps with required and absent keys, local `let`, `if`, `some?`,
-two- and three-argument `get`, keyword lookup, and Long `inc`. For that fragment,
+two- and three-argument `get`, keyword lookup, vectors and sequences,
+`first`, `rest`, `next`, `count`, `assoc` on keyword maps, `conj` on
+vectors and sequences, and integer `inc`, `+`, `-`, `*` and numeric comparisons.
+The model represents `count` results as `Int64` without modeling JVM boxing.
+The resolver lowers `when-let`, `if-let`, `if-some` and `cond` into this core.
+For that fragment,
 an accepted expression whose free variables match their declared types
 terminates without a modeled type error and preserves its inferred type if it
 returns a value. Value-dependent
 runtime errors such as Long overflow are distinct from type errors.
 
 The proof does not cover the full reader, computed metadata, general calls and
-closures, arbitrary macroexpansion, or forms whose names or inputs cannot be
-resolved.
+closures, arbitrary macroexpansion, loop results, or forms whose names or
+inputs cannot be resolved. Collection forms outside the modeled cases and
+non-integer numeric types remain unchecked.
 
 ## Trusted computing base
 
@@ -63,11 +90,14 @@ The end-to-end claim also relies on:
 - Rust orchestration, including document versions, position conversion, and LSP
   serialization and transport. These affect which diagnostics and Hover results
   reach an editor, not the Lean theorem.
+- The written Malli input contract, when present. The theorem assumes that
+  incoming values match their types; cljsound does not enforce the contract at
+  runtime.
 
 The mutation audit and JVM tests are separate checks, not additional proofs.
 
-See the [M1 corpus evaluation](docs/corpus-evaluation.md) for real-file
-diagnostics, hover coverage, and the gaps to address in M2.
+See the [corpus evaluation](docs/corpus-evaluation.md#m2-corpus-reevaluation)
+for real-file diagnostics, hover coverage, and remaining gaps.
 
 ## Development
 
