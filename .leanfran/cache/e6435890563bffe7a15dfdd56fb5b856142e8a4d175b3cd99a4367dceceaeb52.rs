@@ -4932,36 +4932,57 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__3(mut x_1: Obj, mut x_2: Obj) -> Ob
 pub(crate) unsafe fn l_Cljsound_contextArg(mut x_1: Obj) -> u8 {
     let mut x_2: Obj = rt::lean_box(0);
     let mut x_3: u8 = 0;
-    let mut x_4: u8 = 0;
+    let mut x_4: Obj = rt::lean_box(0);
     let mut x_5: u8 = 0;
     let mut x_6: u8 = 0;
     let mut x_7: u8 = 0;
-    x_2 = l_Cljsound_CoreExpr_bare(x_1);
-    match rt::lean_obj_tag(x_2) {
-        8 => {
-            rt::lean_dec_ref(x_2);
-            x_3 = 1u8;
-            return x_3;
-        }
-        16 => {
-            rt::lean_dec_ref(x_2);
-            x_4 = 1u8;
-            return x_4;
-        }
-        13 => {
-            rt::lean_dec_ref(x_2);
-            x_5 = 1u8;
-            return x_5;
-        }
-        11 => {
-            rt::lean_dec_ref(x_2);
-            x_6 = 1u8;
-            return x_6;
-        }
-        _ => {
-            rt::lean_dec(x_2);
-            x_7 = 0u8;
-            return x_7;
+    let mut x_8: u8 = 0;
+    let mut x_9: u8 = 0;
+    let mut x_10: u8 = 0;
+    let mut __blk: u32 = 0;
+    'body: loop {
+        match __blk {
+            0 => match rt::lean_obj_tag(x_1) {
+                0 => {
+                    x_2 = rt::lean_ctor_get(x_1, 1);
+                    {
+                        let t_0 = x_2;
+                        x_1 = t_0;
+                    }
+                    __blk = 0;
+                    continue 'body;
+                }
+                12 => {
+                    x_4 = rt::lean_ctor_get(x_1, 1);
+                    {
+                        let t_0 = x_4;
+                        x_1 = t_0;
+                    }
+                    __blk = 0;
+                    continue 'body;
+                }
+                8 => {
+                    x_6 = 1u8;
+                    return x_6;
+                }
+                16 => {
+                    x_7 = 1u8;
+                    return x_7;
+                }
+                13 => {
+                    x_8 = 1u8;
+                    return x_8;
+                }
+                11 => {
+                    x_9 = 1u8;
+                    return x_9;
+                }
+                _ => {
+                    x_10 = 0u8;
+                    return x_10;
+                }
+            },
+            _ => rt::lean_internal_panic_unreachable(),
         }
     }
 }

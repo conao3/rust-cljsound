@@ -59,8 +59,8 @@ def child (span : Span) (a : Inference) : Inference :=
   { a with findings := ⟨span, a.verdict, a.diagnostic, a.contextual⟩ :: a.findings
            diagnostic := false }
 
-def contextArg (e : CoreExpr) : Bool :=
-  match e.bare with
+def contextArg : CoreExpr → Bool
+  | .at _ e | .seq _ e => contextArg e
   | .var _ | .get .. | .ifE .. | .letE .. => true
   | _ => false
 
