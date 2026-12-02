@@ -53,6 +53,33 @@ fn branch_refinement_and_unknown_bindings() {
 }
 
 #[test]
+fn reader_boundaries_and_name_resolution_do_not_create_false_diagnostics() {
+    for (source, expected) in [
+        ("'(inc \"s\")", "quoted-form"),
+        ("#_(inc \"s\")", "discarded-form"),
+        ("#?(:clj (inc \"s\"))", "reader-conditional"),
+        (
+            "(ns example (:require [other.ns :as other]))\n(other/inc \"s\")",
+            "unsupported-call",
+        ),
+        ("(let [inc 1] (inc \"s\"))", "shadowed-or-unresolved-call"),
+        ("(external-macro (inc \"s\"))", "unsupported-call"),
+    ] {
+        assert!(
+            matches!(check(source), V::Unchecked { reason } if reason == expected),
+            "{source}"
+        );
+        assert!(
+            Document::check(source.into(), 0)
+                .unwrap()
+                .diagnostics(Mode::Standalone)
+                .is_empty(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn editor_positions_and_parallel_diagnostic_filter() {
     let doc = Document::check("(do \"😀\" (inc \"s\"))\r\n(inc (get {} :n))".into(), 1).unwrap();
     let parallel = doc.diagnostics(Mode::Parallel);
