@@ -1,0 +1,210 @@
+use std::collections::BTreeMap;
+use std::io;
+
+use serde::Serialize;
+
+use crate::checker::generated::{
+    self, CljsoundFinding as Finding, CljsoundTy as Ty, CljsoundVerdict as Verdict,
+};
+use crate::parse::{ParsedSource, clojure_parser};
+use crate::position::{Lines, Position, Range};
+use crate::resolve;
+
+#[derive(Clone, Copy, Debug, Default, clap::ValueEnum, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Parallel,
+    Standalone,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Diagnostic {
+    pub range: Range,
+    pub severity: u8,
+    pub code: &'static str,
+    pub source: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Hover {
+    pub range: Range,
+    pub contents: Markup,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Markup {
+    pub kind: &'static str,
+    pub value: String,
+}
+
+pub struct Document {
+    pub version: i32,
+    text: String,
+    lines: Lines,
+    findings: Vec<Finding>,
+}
+
+impl Document {
+    pub fn check(text: String, version: i32) -> io::Result<Self> {
+        let mut parser = clojure_parser().map_err(io::Error::other)?;
+        let parsed = ParsedSource::parse(&mut parser, &text)
+            .ok_or_else(|| io::Error::other("Clojure parsing did not finish"))?;
+        let mut findings: Vec<_> = generated::check_module(resolve::resolve(&parsed))
+            .into_iter()
+            .flat_map(|(_, findings)| findings)
+            .filter(|f| f.span.start < f.span.stop)
+            .collect();
+        findings.sort_by_key(|f| f.span.start);
+        Ok(Self {
+            version,
+            lines: Lines::new(&text),
+            text,
+            findings,
+        })
+    }
+
+    pub fn diagnostics(&self, mode: Mode) -> Vec<Diagnostic> {
+        self.findings
+            .iter()
+            .filter_map(|f| {
+                if !f.diagnostic || (matches!(mode, Mode::Parallel) && !f.contextual) {
+                    return None;
+                }
+                let (severity, code, message) = match &f.verdict {
+                    Verdict::DefiniteTypeError {
+                        code,
+                        expected,
+                        actual,
+                    } => (
+                        1,
+                        "definite-type-error",
+                        describe_error(code, expected, actual),
+                    ),
+                    Verdict::PossibleTypeError {
+                        code,
+                        expected,
+                        actual,
+                        ..
+                    } => (
+                        2,
+                        "possible-type-error",
+                        format!(
+                            "Possible type error: {}",
+                            describe_error(code, expected, actual)
+                        ),
+                    ),
+                    _ => return None,
+                };
+                Some(Diagnostic {
+                    range: self.lines.range(&self.text, &f.span)?,
+                    severity,
+                    code,
+                    source: "cljsound",
+                    message,
+                })
+            })
+            .collect()
+    }
+
+    pub fn hover(&self, p: Position) -> Option<Hover> {
+        let offset = self.lines.offset(&self.text, p)? as u64;
+        let candidates = self.findings[..self.findings.partition_point(|f| f.span.start <= offset)]
+            .iter()
+            .filter(|f| offset < f.span.stop)
+            .cloned()
+            .collect();
+        let finding = generated::hover_at(candidates, offset)?;
+        let value = match &finding.verdict {
+            Verdict::Accepted { ty } => display_type(ty),
+            Verdict::DefiniteTypeError {
+                code,
+                expected,
+                actual,
+            } => describe_error(code, expected, actual),
+            Verdict::PossibleTypeError { ty, .. } => {
+                format!("{} (possible type error)", display_type_detail(ty))
+            }
+            Verdict::Unchecked { reason } => format!("Unchecked: {}", reason.replace('-', " ")),
+        };
+        Some(Hover {
+            range: self.lines.range(&self.text, &finding.span)?,
+            contents: Markup {
+                kind: "plaintext",
+                value,
+            },
+        })
+    }
+}
+
+fn describe_error(op: &str, expected: &Option<Ty>, actual: &Option<Ty>) -> String {
+    if let Some((op, count)) = op.split_once("-arity:") {
+        let expected = match op {
+            "get" => "2 or 3",
+            "keyword lookup" => "1 or 2",
+            _ => "1",
+        };
+        format!("`{op}` expects {expected} argument(s), got {count}")
+    } else {
+        format!(
+            "`{op}` expects {}, got {}",
+            display_type_detail(expected),
+            display_type_detail(actual)
+        )
+    }
+}
+
+fn display_type_detail(ty: &Option<Ty>) -> String {
+    ty.as_ref()
+        .map_or_else(|| "type too large to display".into(), display_type)
+}
+
+fn display_type(ty: &Ty) -> String {
+    match ty {
+        Ty::Never => "Never".into(),
+        Ty::Nil => "Nil".into(),
+        Ty::Bool => "Bool".into(),
+        Ty::Int64 => "Int64".into(),
+        Ty::Str => "String".into(),
+        Ty::Kw => "Keyword".into(),
+        Ty::KwLit { name } => format!(":{name}"),
+        Ty::HmapNil => "{}".into(),
+        Ty::HmapCons { .. } => {
+            let mut fields = BTreeMap::new();
+            let mut rest = ty;
+            while let Ty::HmapCons {
+                key,
+                value,
+                rest: tail,
+            } = rest
+            {
+                fields.entry(key).or_insert_with(|| display_type(value));
+                rest = tail;
+            }
+            let fields: Vec<_> = fields
+                .into_iter()
+                .map(|(k, v)| format!(":{k} {v}"))
+                .collect();
+            format!("{{{}}}", fields.join(", "))
+        }
+        Ty::Union { .. } => {
+            let mut branches = vec![ty];
+            let mut types = Vec::new();
+            while let Some(branch) = branches.pop() {
+                match branch {
+                    Ty::Union { left, right } => branches.extend([left.as_ref(), right.as_ref()]),
+                    Ty::Never => {}
+                    branch => types.push(display_type(branch)),
+                }
+            }
+            types.sort_unstable();
+            types.dedup();
+            if types.is_empty() {
+                "Never".into()
+            } else {
+                types.join(" | ")
+            }
+        }
+    }
+}

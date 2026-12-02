@@ -139,6 +139,8 @@ dependencies = [
  "clap",
  "leanfran",
  "leanfran-build",
+ "serde",
+ "serde_json",
  "tree-sitter",
  "tree-sitter-clojure",
 ]

@@ -1,0 +1,23 @@
+import Cljsound.Api
+
+open Cljsound
+
+private def tag : Verdict → String
+  | .accepted .int64 => "accepted:Int64"
+  | .accepted .nil => "accepted:Nil"
+  | .definiteTypeError code (some .int64) (some .nil) => s!"definite:{code}:Nil"
+  | .possibleTypeError code (some .int64) (some (.union .int64 .str)) (some .int64) =>
+    s!"possible:{code}:Int64|String"
+  | .unchecked why => s!"unchecked:{why}"
+  | _ => "unexpected"
+
+def main : IO Unit := do
+  let exprs := [.at ⟨0, 12⟩ (.inc (.at ⟨5, 6⟩ (.int64 7))), .inc .nil,
+    .inc (.ifE (.bool false) (.int64 7) (.str "s")), .unchecked "external",
+    .get (.entry "n" .nil .emptyMap) (.kw "n") (.int64 0)]
+  let checked := checkModule exprs
+  for (verdict, _) in checked do IO.println (tag verdict)
+  for cursor in [4, 5, 6, 12] do
+    match hoverAt (checked.flatMap Prod.snd) cursor with
+    | some f => IO.println s!"{f.span.start}:{f.span.stop}:{tag f.verdict}"
+    | none => IO.println "not-found"
