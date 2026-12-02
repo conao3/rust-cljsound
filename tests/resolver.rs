@@ -45,6 +45,46 @@ fn renaming_an_import_does_not_hide_its_original_core_name() {
 }
 
 #[test]
+fn namespace_imports_respect_metadata_and_unresolved_reader_branches() {
+    for (declaration, can_check_get) in [
+        (
+            "(ns example (:require [clojure.string :refer [upper-case] :rename ^:doc {upper-case inc}]))",
+            true,
+        ),
+        ("(ns example (:refer-clojure :exclude [^:doc inc]))", true),
+        (
+            "(ns example (:require [clojure.string :refer #?(:clj [upper-case]) :rename {upper-case inc}]))",
+            false,
+        ),
+        (
+            "(ns example (:require [clojure.string :refer [#?@(:clj [upper-case])] :rename {upper-case inc}]))",
+            false,
+        ),
+        (
+            "(ns example #?(:clj (:require [clojure.string :refer [upper-case] :rename {upper-case inc}])))",
+            false,
+        ),
+    ] {
+        let source = format!(
+            "{declaration}\n(inc \"text\")\n(clojure.core/inc \"text\")\n(get {{:n 7}} :n)"
+        );
+        assert!(
+            matches!(
+                &verdicts(&source)[..],
+                [
+                    _,
+                V::Unchecked { reason },
+                V::DefiniteTypeError { .. },
+                get,
+            ] if reason == "shadowed-or-unresolved-call"
+                && can_check_get == matches!(get, V::Accepted { ty: T::Int64 })
+            ),
+            "{declaration}"
+        );
+    }
+}
+
+#[test]
 fn namespace_bindings_only_affect_current_and_later_forms() {
     let source = concat!(
         "(inc \"text\")\n",

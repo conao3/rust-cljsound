@@ -37,8 +37,6 @@ impl<'a> Resolver<'a> {
     }
 
     fn namespace(&mut self, declarations: &[Node<'_>]) {
-        let source = self.source;
-        let text = |n: Node<'_>| &source[n.byte_range()];
         for &form in declarations {
             if form.kind() != "list_lit" {
                 continue;
@@ -49,21 +47,29 @@ impl<'a> Resolver<'a> {
             };
             match head {
                 "ns" | "clojure.core/ns" => {
-                    for clause in parts.iter().skip(2).filter(|n| n.kind() == "list_lit") {
-                        let opts = children(*clause);
+                    let clauses = parts.get(2..).unwrap_or_default();
+                    if form.has_error() || has_reader_conditional(clauses) {
+                        self.all_excluded = true;
+                        continue;
+                    }
+                    for clause in clauses.iter().filter(|n| n.kind() == "list_lit") {
+                        let opts = forms(*clause);
                         match opts.first().map(|n| self.text(*n)) {
                             Some(":refer-clojure") => {
                                 for pair in opts[1..].as_chunks::<2>().0 {
-                                    let names = children(pair[1]);
+                                    let names: Vec<_> = forms(pair[1])
+                                        .into_iter()
+                                        .filter_map(|n| self.binding(n))
+                                        .collect();
                                     match self.text(pair[0]) {
                                         ":exclude" | ":rename" => {
-                                            self.excluded.extend(names.iter().map(|n| text(*n)));
+                                            self.excluded.extend(names);
                                         }
-                                        ":only" => {
-                                            self.excluded.extend(CORE.iter().copied().filter(
-                                                |name| !names.iter().any(|n| text(*n) == *name),
-                                            ))
-                                        }
+                                        ":only" => self.excluded.extend(
+                                            CORE.iter()
+                                                .copied()
+                                                .filter(|name| !names.contains(name)),
+                                        ),
                                         _ => self.all_excluded = true,
                                     }
                                 }
@@ -404,8 +410,20 @@ fn children(n: Node<'_>) -> Vec<Node<'_>> {
 fn forms(n: Node<'_>) -> Vec<Node<'_>> {
     children(n)
         .into_iter()
-        .filter(|n| n.kind() != "dis_expr")
+        .filter(|n| !matches!(n.kind(), "dis_expr" | "meta_lit" | "old_meta_lit"))
         .collect()
+}
+
+fn has_reader_conditional(nodes: &[Node<'_>]) -> bool {
+    let mut pending = nodes.to_vec();
+    while let Some(node) = pending.pop() {
+        match node.kind() {
+            "read_cond_lit" | "splicing_read_cond_lit" => return true,
+            "list_lit" | "vec_lit" | "map_lit" => pending.extend(forms(node)),
+            _ => {}
+        }
+    }
+    false
 }
 
 fn has_splice(nodes: &[Node<'_>]) -> bool {
