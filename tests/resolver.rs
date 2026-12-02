@@ -41,7 +41,12 @@ fn namespace_bindings_only_affect_current_and_later_forms() {
     );
     assert!(matches!(
         &verdicts(source)[..],
-        [V::DefiniteTypeError { .. }, _, V::Unchecked { .. }, V::DefiniteTypeError { .. }]
+        [
+            V::DefiniteTypeError { .. },
+            _,
+            V::Unchecked { .. },
+            V::DefiniteTypeError { .. }
+        ]
     ));
 }
 
