@@ -5344,6 +5344,8 @@ pub(crate) unsafe fn l_Cljsound_getTy(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) 
     let mut x_9: Obj = rt::lean_box(0);
     let mut x_10: Obj = rt::lean_box(0);
     let mut x_11: Obj = rt::lean_box(0);
+    let mut x_12: Obj = rt::lean_box(0);
+    let mut x_13: u8 = 0;
     match rt::lean_obj_tag(x_3) {
         0 => {
             rt::lean_dec(x_1);
@@ -5369,9 +5371,19 @@ pub(crate) unsafe fn l_Cljsound_getTy(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) 
             return x_11;
         }
         _ => {
+            x_12 = rt::lean_box(0);
+            x_13 = l_Cljsound_instDecidableEqTy_decEq(x_1, x_12);
             rt::lean_dec(x_1);
-            rt::lean_inc(x_2);
-            return x_2;
+            match x_13 as u32 {
+                0 => {
+                    rt::lean_inc(x_2);
+                    return x_2;
+                }
+                1 => {
+                    return x_12;
+                }
+                _ => rt::lean_internal_panic_unreachable(),
+            }
         }
     }
 }

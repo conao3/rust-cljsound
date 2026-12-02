@@ -137,7 +137,12 @@ theorem getTy_sound {v k d : Val} {t kt dt : Ty}
     change k = .kw key at hk
     subst k
     exact lookupTy_sound key hv hd
-  | _ => cases k <;> cases v <;> simp_all [getTy, getValue, HasType]
+  | _ =>
+    have ht : t ≠ .never := by
+      intro h
+      subst t
+      exact hv
+    cases k <;> cases v <;> simp_all [getTy, getValue, HasType]
 
 theorem refineLookup_sound {v : Val} {t : Ty} (key : String) {onlyNil : Bool}
     (hv : HasType v t) (htest : (getValue v (.kw key) .nil).isNil = onlyNil) :

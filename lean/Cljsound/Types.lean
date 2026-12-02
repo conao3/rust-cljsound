@@ -79,7 +79,7 @@ def getTy (map fallback : Ty) : Ty → Ty
   | .kw => anyKeyTy fallback map
   | .kwLit key => lookupTy key fallback map
   | .union l r => join (getTy map fallback l) (getTy map fallback r)
-  | _ => fallback
+  | _ => if map = .never then .never else fallback
 
 def mapShape : Ty → Bool
   | .hmapNil => true
