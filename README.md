@@ -39,8 +39,9 @@ To register cljsound as an add-on in Emacs with `lsp-mode`:
 The proof models JVM Clojure 1.12.7 literals, local variables,
 closed keyword maps with required and absent keys, local `let`, `if`, `some?`,
 two- and three-argument `get`, keyword lookup, and Long `inc`. For that fragment,
-an accepted expression terminates without a modeled type error
-and to preserve its inferred type if it returns a value. Value-dependent
+an accepted expression whose free variables match their declared types
+terminates without a modeled type error and preserves its inferred type if it
+returns a value. Value-dependent
 runtime errors such as Long overflow are distinct from type errors.
 
 The proof does not cover the full reader, general calls and closures, arbitrary

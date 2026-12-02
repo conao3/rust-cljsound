@@ -415,6 +415,70 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
       safe_bind (ik hEnv hk) fun _ hkv _ =>
         safe_bind (id hEnv hd) fun _ hdv _ => getOutcome_sound hmv hkv hdv hi
 
+def FreeIn (i : Nat) : CoreExpr → Prop
+  | .var j => i = j
+  | .at _ expr | .someQ expr | .inc expr => FreeIn i expr
+  | .entry _ l r | .seq l r => FreeIn i l ∨ FreeIn i r
+  | .letE _ value body => FreeIn i value ∨ FreeIn (i + 1) body
+  | .ifE a b c | .get a b c => FreeIn i a ∨ FreeIn i b ∨ FreeIn i c
+  | _ => False
+
+def MatchesFreeEnv (venv : VEnv) (tenv : TEnv) (expr : CoreExpr) : Prop :=
+  ∀ i t, FreeIn i expr → tenv[i]?.join = some t → ∃ v, venv[i]? = some v ∧ HasType v t
+
+private theorem constrain_slot_congr (f : Ty → Ty) (j : Nat) {i : Nat} {l r : TEnv}
+    (h : l[i]? = r[i]?) : (constrain l j f)[i]? = (constrain r j f)[i]? := by
+  by_cases hij : j = i
+  · subst j
+    simp [constrain, h]
+  · simp [constrain, List.getElem?_modify_ne _ _ hij, h]
+
+private theorem refine_slot_congr (test : CoreExpr) (branch : Bool) {i : Nat} {l r : TEnv}
+    (h : l[i]? = r[i]?) : (refineEnv l test branch)[i]? = (refineEnv r test branch)[i]? := by
+  cases ht : test.bare <;> simp only [refineEnv, ht] <;> try exact h
+  · split <;> exact constrain_slot_congr _ _ h
+  · split <;> try first | exact h | exact constrain_slot_congr _ _ h
+    split <;> (first | exact h | exact constrain_slot_congr _ _ h)
+
+private theorem infer_congr (expr : CoreExpr) {l r : TEnv}
+    (h : ∀ i, FreeIn i expr → l[i]? = r[i]?) : infer l expr = infer r expr := by
+  induction expr generalizing l r with
+  | «at» span expr ih => simp [infer, ih h]
+  | inc arg ih | someQ arg ih => simp [infer, ih h]
+  | var i => simp [infer, h i rfl]
+  | entry k a b ia ib | seq a b ia ib =>
+    simp [infer, ia (fun i hi => h i (.inl hi)), ib (fun i hi => h i (.inr hi))]
+  | get a b c ia ib ic =>
+    simp [infer, ia (fun i hi => h i (.inl hi)), ib (fun i hi => h i (.inr (.inl hi))),
+      ic (fun i hi => h i (.inr (.inr hi)))]
+  | ifE test yes no it iy ino =>
+    have hy := iy (fun i hi => refine_slot_congr test true (h i (.inr (.inl hi))))
+    have hn := ino (fun i hi => refine_slot_congr test false (h i (.inr (.inr hi))))
+    simp [infer, it (fun i hi => h i (.inl hi)), hy, hn]
+  | letE span value body iv ib =>
+    have hv := iv (fun i hi => h i (.inl hi))
+    have hb (slot : Option Ty) : infer (slot :: l) body = infer (slot :: r) body :=
+      ib fun i hi => by
+        cases i with
+        | zero => rfl
+        | succ i => exact h i (.inr hi)
+    simp only [infer, hv, hb]
+  | _ => rfl
+
+private theorem restrict_env {venv : VEnv} {tenv : TEnv} {expr : CoreExpr}
+    (h : MatchesFreeEnv venv tenv expr) :
+    ∃ restricted, MatchesEnv venv restricted ∧
+      ∀ i, FreeIn i expr → restricted[i]? = tenv[i]? := by
+  classical
+  let restricted := tenv.mapIdx fun i slot => if FreeIn i expr then slot else none
+  have heq (i : Nat) (hi : FreeIn i expr) : restricted[i]? = tenv[i]? := by
+    simp [restricted, hi]
+  refine ⟨restricted, ?_, heq⟩
+  intro i t ht
+  by_cases hi : FreeIn i expr
+  · exact h i t hi (heq i hi ▸ ht)
+  · cases hs : tenv[i]? <;> simp [restricted, hi, hs] at ht
+
 private theorem limitVerdict_invert {original exposed : Verdict}
     (h : limitVerdict original = exposed) (hn : exposed ≠ .unchecked "type-size-limit") :
     original = exposed := by
@@ -424,10 +488,12 @@ private theorem limitVerdict_invert {original exposed : Verdict}
   · exact (hn h.symm).elim
 
 theorem checkExpr_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty}
-    (hEnv : MatchesEnv venv tenv) (hc : checkExpr tenv expr = .accepted ty) :
+    (hEnv : MatchesFreeEnv venv tenv expr) (hc : checkExpr tenv expr = .accepted ty) :
     ∀ fuel, expr.cost ≤ fuel → Safe (eval fuel venv expr) ty := by
+  obtain ⟨restricted, hr, heq⟩ := restrict_env hEnv
+  rw [checkExpr, ← infer_congr expr heq] at hc
   intro fuel hFuel
-  simpa only [eval, ite_eq_left hFuel] using run_sound expr hEnv (limitVerdict_invert hc (by simp))
+  simpa only [eval, ite_eq_left hFuel] using run_sound expr hr (limitVerdict_invert hc (by simp))
 
 private theorem incTypeError_sound {tenv : TEnv} {venv : VEnv} {arg : CoreExpr} {v : Val}
     {expected actual : Ty}
@@ -477,10 +543,12 @@ private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : 
 
 theorem definiteTypeError_sound {tenv : TEnv} {venv : VEnv} {call : CoreExpr}
     {code : String} {expected actual : Ty}
-    (hEnv : MatchesEnv venv tenv) (hCall : CallReady venv call)
+    (hEnv : MatchesFreeEnv venv tenv call) (hCall : CallReady venv call)
     (hc : checkExpr tenv call = .definiteTypeError code expected actual)
     (fuel : Nat) (hf : call.cost ≤ fuel) :
-    ∃ operation, eval fuel venv call = .error (.typeError operation) :=
-  definiteTypeError_sound_raw hEnv hCall (limitVerdict_invert hc (by simp)) fuel hf
+    ∃ operation, eval fuel venv call = .error (.typeError operation) := by
+  obtain ⟨restricted, hr, heq⟩ := restrict_env hEnv
+  rw [checkExpr, ← infer_congr call heq] at hc
+  exact definiteTypeError_sound_raw hr hCall (limitVerdict_invert hc (by simp)) fuel hf
 
 end Cljsound
