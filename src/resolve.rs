@@ -132,8 +132,19 @@ impl<'a> Resolver<'a> {
     }
 
     fn binding(&self, n: Node<'_>) -> Option<&'a str> {
-        let name = self.text(n);
-        (n.kind() == "sym_lit" && !name.contains(['/', '.']) && name != "&").then_some(name)
+        let name = self.symbol(n)?;
+        (!name.contains(['/', '.']) && name != "&").then_some(name)
+    }
+
+    fn symbol(&self, n: Node<'_>) -> Option<&'a str> {
+        if n.kind() != "sym_lit" {
+            return None;
+        }
+        let name = n.child_by_field_name("name")?;
+        let start = n
+            .child_by_field_name("namespace")
+            .map_or(name.start_byte(), |ns| ns.start_byte());
+        Some(&self.source[start..name.end_byte()])
     }
 
     fn lower(&self, n: Node<'_>, env: &mut Vec<&'a str>, depth: usize) -> Expr {
@@ -162,7 +173,7 @@ impl<'a> Resolver<'a> {
                 "sym_lit" => env
                     .iter()
                     .rev()
-                    .position(|name| *name == self.text(n))
+                    .position(|name| Some(*name) == self.symbol(n))
                     .map_or_else(
                         || unchecked("unresolved-symbol"),
                         |i| Expr::Var { index: i.into() },
@@ -226,10 +237,9 @@ impl<'a> Resolver<'a> {
                 _ => arity("keyword lookup", args.len()),
             };
         }
-        if head.kind() != "sym_lit" {
+        let Some(name) = self.symbol(head) else {
             return unchecked("unresolved-call");
-        }
-        let name = self.text(head);
+        };
         let op = if matches!(name, "if" | "do" | "def") {
             name
         } else if let Some(core) = name.strip_prefix("clojure.core/") {

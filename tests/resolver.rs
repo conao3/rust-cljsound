@@ -1,0 +1,23 @@
+use cljsound::checker::generated::{self, CljsoundTy as T, CljsoundVerdict as V};
+use cljsound::parse::{ParsedSource, clojure_parser};
+use cljsound::resolve;
+
+fn verdicts(source: &str) -> Vec<V> {
+    let parsed = ParsedSource::parse(&mut clojure_parser().unwrap(), source).unwrap();
+    generated::check_module(resolve::resolve(&parsed))
+        .into_iter()
+        .map(|(verdict, _)| verdict)
+        .collect()
+}
+
+#[test]
+fn binding_metadata_does_not_change_the_symbol_name() {
+    assert!(matches!(
+        &verdicts("(let [^:private inc 0] (inc \"text\"))")[..],
+        [V::Unchecked { reason }] if reason == "shadowed-or-unresolved-call"
+    ));
+    assert!(matches!(
+        &verdicts("(let [^long n 1] (inc ^long n))")[..],
+        [V::Accepted { ty: T::Int64 }]
+    ));
+}
