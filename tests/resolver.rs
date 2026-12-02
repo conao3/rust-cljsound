@@ -32,6 +32,19 @@ fn prefix_imports_can_rename_core_names() {
 }
 
 #[test]
+fn renaming_an_import_does_not_hide_its_original_core_name() {
+    let source = concat!(
+        "(ns example (:require (app [util :refer [get] :rename {get app-get}])))\n",
+        "(inc (get {} :missing))\n",
+        "(app-get {} :missing)",
+    );
+    assert!(matches!(
+        &verdicts(source)[..],
+        [_, V::DefiniteTypeError { .. }, V::Unchecked { .. }]
+    ));
+}
+
+#[test]
 fn namespace_bindings_only_affect_current_and_later_forms() {
     let source = concat!(
         "(inc \"text\")\n",

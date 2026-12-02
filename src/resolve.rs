@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 
@@ -125,17 +125,30 @@ impl<'a> Resolver<'a> {
                 pending.extend(args);
                 continue;
             }
-            for pair in args.as_chunks::<2>().0 {
-                match self.text(pair[0]) {
-                    ":refer" if self.text(pair[1]) == ":all" => self.all_excluded = true,
-                    ":refer" | ":rename" => {
-                        for node in forms(pair[1]) {
-                            if let Some(name) = self.binding(node) {
-                                self.excluded.insert(name);
-                            }
+            let options = args.as_chunks::<2>().0;
+            let mut renamed = HashMap::new();
+            for pair in options
+                .iter()
+                .filter(|pair| self.text(pair[0]) == ":rename")
+            {
+                for [from, to] in forms(pair[1]).as_chunks::<2>().0 {
+                    if let (Some(from), Some(to)) = (self.binding(*from), self.binding(*to)) {
+                        renamed.insert(from, to);
+                    }
+                }
+            }
+            for pair in options {
+                if self.text(pair[0]) != ":refer" {
+                    continue;
+                }
+                if self.text(pair[1]) == ":all" {
+                    self.all_excluded = true;
+                } else {
+                    for node in forms(pair[1]) {
+                        if let Some(name) = self.binding(node) {
+                            self.excluded.insert(*renamed.get(name).unwrap_or(&name));
                         }
                     }
-                    _ => {}
                 }
             }
         }
