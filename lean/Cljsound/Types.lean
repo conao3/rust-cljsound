@@ -15,6 +15,15 @@ inductive Ty where
   | union (left right : Ty)
   deriving Repr, BEq, DecidableEq
 
+def Ty.consume (t : Ty) (budget : Nat) : Option Nat :=
+  match budget with
+  | 0 => none
+  | n + 1 => match t with
+    | .hmapCons _ left right | .union left right =>
+      (left.consume n).bind right.consume
+    | _ => some n
+termination_by structural t
+
 def join (left right : Ty) : Ty :=
   if left = .never then right
   else if right = .never ∨ left = right then left

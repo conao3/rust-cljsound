@@ -32,3 +32,23 @@ fn lookup_on_an_uninhabited_map_does_not_widen_the_result() {
         .unwrap();
     assert_eq!(hover.contents.value, "Int64");
 }
+
+#[test]
+fn shared_map_types_are_bounded_before_crossing_into_rust() {
+    use std::fmt::Write;
+
+    let mut source = "(let [m0 {} ".to_owned();
+    for i in 1..=10 {
+        let previous = i - 1;
+        write!(source, "m{i} {{:left m{previous} :right m{previous}}} ").unwrap();
+    }
+    source.push_str("] m10)");
+    let doc = Document::check(source, 1).unwrap();
+    let hover = doc
+        .hover(Position {
+            line: 0,
+            character: 0,
+        })
+        .unwrap();
+    assert_eq!(hover.contents.value, "Unchecked: type size limit");
+}

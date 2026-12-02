@@ -123,7 +123,21 @@ def infer (env : TEnv) : CoreExpr → Inference
         else result (.accepted (getTy m d k))
     { checked with findings := a.findings ++ b.findings ++ c.findings }
 
+private def fitsTypeBudget (ty : Ty) : Bool :=
+  (ty.consume 512).isSome
+
+private def fitsVerdictBudget : Verdict → Bool
+  | .accepted ty => fitsTypeBudget ty
+  | .definiteTypeError _ expected actual => fitsTypeBudget expected && fitsTypeBudget actual
+  | .possibleTypeError _ expected actual ty =>
+    fitsTypeBudget expected && fitsTypeBudget actual && fitsTypeBudget ty
+  | .unchecked _ => true
+
+-- The Rust representation expands shared Lean types into trees.
+def limitVerdict (verdict : Verdict) : Verdict :=
+  if fitsVerdictBudget verdict then verdict else .unchecked "type-size-limit"
+
 def checkExpr (env : TEnv) (expr : CoreExpr) : Verdict :=
-  (infer env expr).verdict
+  limitVerdict (infer env expr).verdict
 
 end Cljsound

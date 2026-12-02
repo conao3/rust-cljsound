@@ -415,20 +415,28 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
       safe_bind (ik hEnv hk) fun _ hkv _ =>
         safe_bind (id hEnv hd) fun _ hdv _ => getOutcome_sound hmv hkv hdv hi
 
+private theorem limitVerdict_invert {original exposed : Verdict}
+    (h : limitVerdict original = exposed) (hn : exposed ≠ .unchecked "type-size-limit") :
+    original = exposed := by
+  unfold limitVerdict at h
+  split at h
+  · exact h
+  · exact (hn h.symm).elim
+
 theorem checkExpr_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty}
     (hEnv : MatchesEnv venv tenv) (hc : checkExpr tenv expr = .accepted ty) :
     ∀ fuel, expr.cost ≤ fuel → Safe (eval fuel venv expr) ty := by
   intro fuel hFuel
-  simpa only [eval, ite_eq_left hFuel] using run_sound expr hEnv hc
+  simpa only [eval, ite_eq_left hFuel] using run_sound expr hEnv (limitVerdict_invert hc (by simp))
 
 private theorem incTypeError_sound {tenv : TEnv} {venv : VEnv} {arg : CoreExpr} {v : Val}
     {expected actual : Ty}
     (hEnv : MatchesEnv venv tenv) (hArg : run venv arg = .ok v)
-    (hc : checkExpr tenv (.inc arg) = .definiteTypeError "inc" expected actual)
+    (hc : (infer tenv (.inc arg)).verdict = .definiteTypeError "inc" expected actual)
     (fuel : Nat) (hf : (CoreExpr.inc arg).cost ≤ fuel) :
     eval fuel venv (.inc arg) = .error (.typeError "inc") := by
   cases ha : (infer tenv arg).verdict <;>
-    simp [checkExpr, infer, withType, ha, blocked, result] at hc
+    simp [infer, withType, ha, blocked, result] at hc
   rename_i a
   cases hCov : intCoverage a <;> simp [hCov] at hc
   have hv : HasType v a := by
@@ -445,26 +453,34 @@ inductive CallReady (venv : VEnv) : CoreExpr → Prop
   | inc : run venv arg = .ok value → CallReady venv (.inc arg)
   | wrongArity : CallReady venv (.wrongArity op count)
 
-theorem definiteTypeError_sound {tenv : TEnv} {venv : VEnv} {call : CoreExpr}
+private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : CoreExpr}
     {code : String} {expected actual : Ty}
     (hEnv : MatchesEnv venv tenv) (hCall : CallReady venv call)
-    (hc : checkExpr tenv call = .definiteTypeError code expected actual)
+    (hc : (infer tenv call).verdict = .definiteTypeError code expected actual)
     (fuel : Nat) (hf : call.cost ≤ fuel) :
     ∃ operation, eval fuel venv call = .error (.typeError operation) := by
   induction hCall with
   | @spanned call span hCall ih =>
     have hSub : call.cost ≤ fuel := by simp [CoreExpr.cost] at hf; omega
-    obtain ⟨op, hop⟩ := ih (by simpa only [checkExpr, infer, child] using hc) hSub
+    obtain ⟨op, hop⟩ := ih (by simpa only [infer, child] using hc) hSub
     exact ⟨op, by simpa only [eval, ite_eq_left hf, ite_eq_left hSub, run] using hop⟩
   | @inc arg value hArg =>
     have hCode : code = "inc" := by
       cases ha : (infer tenv arg).verdict <;>
-        simp [checkExpr, infer, withType, ha, blocked, result] at hc
+        simp [infer, withType, ha, blocked, result] at hc
       rename_i a
       cases hi : intCoverage a <;> simp [hi] at hc
       exact hc.1.symm
     subst code
     exact ⟨"inc", incTypeError_sound hEnv hArg hc fuel hf⟩
   | @wrongArity op count => exact ⟨op, by simp [eval, hf, run]⟩
+
+theorem definiteTypeError_sound {tenv : TEnv} {venv : VEnv} {call : CoreExpr}
+    {code : String} {expected actual : Ty}
+    (hEnv : MatchesEnv venv tenv) (hCall : CallReady venv call)
+    (hc : checkExpr tenv call = .definiteTypeError code expected actual)
+    (fuel : Nat) (hf : call.cost ≤ fuel) :
+    ∃ operation, eval fuel venv call = .error (.typeError operation) :=
+  definiteTypeError_sound_raw hEnv hCall (limitVerdict_invert hc (by simp)) fuel hf
 
 end Cljsound

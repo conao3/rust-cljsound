@@ -2,10 +2,13 @@ import Cljsound.Checker
 
 namespace Cljsound
 
+def limitFinding (finding : Finding) : Finding :=
+  { finding with verdict := limitVerdict finding.verdict }
+
 def checkModule (exprs : List CoreExpr) : List (Verdict × List Finding) :=
   exprs.map fun expr =>
     let checked := infer [] expr
-    (checked.verdict, checked.findings)
+    (limitVerdict checked.verdict, checked.findings.map limitFinding)
 
 def Span.contains (span : Span) (cursor : UInt64) : Bool :=
   span.start <= cursor && cursor < span.stop
@@ -24,7 +27,8 @@ theorem checkModule_agrees_with_checkExpr (exprs : List CoreExpr) :
   simp [checkModule, checkExpr, List.map_map, Function.comp_def]
 
 theorem checkModule_cons (expr : CoreExpr) (rest : List CoreExpr) :
-    checkModule (expr :: rest) = (checkExpr [] expr, (infer [] expr).findings) :: checkModule rest :=
+    checkModule (expr :: rest) =
+      (checkExpr [] expr, (infer [] expr).findings.map limitFinding) :: checkModule rest :=
   rfl
 
 theorem hoverAt_nil (cursor : UInt64) : hoverAt [] cursor = none := rfl
