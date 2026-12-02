@@ -1,0 +1,4 @@
+import Assay
+import LeanRustGen.Embed.cljsound.h5583e398a8deec11.span
+
+#assay span.containsByte using span.containsByte_iff
