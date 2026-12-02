@@ -4,8 +4,8 @@ namespace Cljsound
 
 inductive Verdict where
   | accepted (ty : Ty)
-  | definiteTypeError (code : String) (expected actual : Ty)
-  | possibleTypeError (code : String) (expected actual ty : Ty)
+  | definiteTypeError (code : String) (expected actual : Option Ty)
+  | possibleTypeError (code : String) (expected actual ty : Option Ty)
   | unchecked (reason : String)
   deriving Repr, DecidableEq
 
@@ -68,7 +68,7 @@ def infer (env : TEnv) : CoreExpr → Inference
   | .at span expr => child span (infer env expr)
   | .unchecked why => result (.unchecked why)
   | .wrongArity op count =>
-    { result (.definiteTypeError (op ++ "-arity:" ++ toString count) .never .never) with
+    { result (.definiteTypeError (op ++ "-arity:" ++ toString count) none none) with
         diagnostic := true }
   | .nil => result (.accepted .nil)
   | .bool _ => result (.accepted .bool)
@@ -111,8 +111,8 @@ def infer (env : TEnv) : CoreExpr → Inference
     let (verdict, diagnostic) := match intCoverage actual with
       | .empty => (.accepted .never, false)
       | .all => (.accepted .int64, false)
-      | .none => (.definiteTypeError "inc" .int64 actual, true)
-      | .mixed => (.possibleTypeError "inc" .int64 actual .int64, true)
+      | .none => (.definiteTypeError "inc" (some .int64) (some actual), true)
+      | .mixed => (.possibleTypeError "inc" (some .int64) (some actual) (some .int64), true)
     { result verdict with diagnostic, contextual := contextArg arg }
   | .get map key fallback =>
     let a := infer env map
@@ -126,16 +126,16 @@ def infer (env : TEnv) : CoreExpr → Inference
 private def fitsTypeBudget (ty : Ty) : Bool :=
   (ty.consume 512).isSome
 
-private def fitsVerdictBudget : Verdict → Bool
-  | .accepted ty => fitsTypeBudget ty
-  | .definiteTypeError _ expected actual => fitsTypeBudget expected && fitsTypeBudget actual
-  | .possibleTypeError _ expected actual ty =>
-    fitsTypeBudget expected && fitsTypeBudget actual && fitsTypeBudget ty
-  | .unchecked _ => true
-
 -- The Rust representation expands shared Lean types into trees.
-def limitVerdict (verdict : Verdict) : Verdict :=
-  if fitsVerdictBudget verdict then verdict else .unchecked "type-size-limit"
+def limitVerdict : Verdict → Verdict
+  | .accepted ty =>
+    if fitsTypeBudget ty then .accepted ty else .unchecked "type-size-limit"
+  | .definiteTypeError code expected actual =>
+    .definiteTypeError code (expected.filter fitsTypeBudget) (actual.filter fitsTypeBudget)
+  | .possibleTypeError code expected actual ty =>
+    .possibleTypeError code (expected.filter fitsTypeBudget) (actual.filter fitsTypeBudget)
+      (ty.filter fitsTypeBudget)
+  | .unchecked why => .unchecked why
 
 def checkExpr (env : TEnv) (expr : CoreExpr) : Verdict :=
   limitVerdict (infer env expr).verdict

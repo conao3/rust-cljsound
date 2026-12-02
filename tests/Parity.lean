@@ -5,8 +5,9 @@ open Cljsound
 private def tag : Verdict → String
   | .accepted .int64 => "accepted:Int64"
   | .accepted .nil => "accepted:Nil"
-  | .definiteTypeError code .int64 .nil => s!"definite:{code}:Nil"
-  | .possibleTypeError code .int64 (.union .int64 .str) .int64 => s!"possible:{code}:Int64|String"
+  | .definiteTypeError code (some .int64) (some .nil) => s!"definite:{code}:Nil"
+  | .possibleTypeError code (some .int64) (some (.union .int64 .str)) (some .int64) =>
+    s!"possible:{code}:Int64|String"
   | .unchecked why => s!"unchecked:{why}"
   | _ => "unexpected"
 

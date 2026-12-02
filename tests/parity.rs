@@ -11,14 +11,14 @@ fn tag(v: V) -> String {
         V::Accepted { ty: T::Nil } => "accepted:Nil".into(),
         V::DefiniteTypeError {
             code,
-            expected: T::Int64,
-            actual: T::Nil,
+            expected: Some(T::Int64),
+            actual: Some(T::Nil),
         } => format!("definite:{code}:Nil"),
         V::PossibleTypeError {
             code,
-            expected: T::Int64,
-            actual: T::Union { left, right },
-            ty: T::Int64,
+            expected: Some(T::Int64),
+            actual: Some(T::Union { left, right }),
+            ty: Some(T::Int64),
         } if matches!((left.as_ref(), right.as_ref()), (T::Int64, T::Str)) => {
             format!("possible:{code}:Int64|String")
         }

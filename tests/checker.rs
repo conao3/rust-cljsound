@@ -29,8 +29,20 @@ fn lookup_distinguishes_absent_and_present_nil() {
         ("(let [m {:n nil}] (inc (get m :n 0)))", "nil"),
     ] {
         match (check(source), expected) {
-            (V::DefiniteTypeError { actual: T::Str, .. }, "string")
-            | (V::DefiniteTypeError { actual: T::Nil, .. }, "nil") => {}
+            (
+                V::DefiniteTypeError {
+                    actual: Some(T::Str),
+                    ..
+                },
+                "string",
+            )
+            | (
+                V::DefiniteTypeError {
+                    actual: Some(T::Nil),
+                    ..
+                },
+                "nil",
+            ) => {}
             (got, _) => panic!("{source}: {got:?}"),
         }
     }

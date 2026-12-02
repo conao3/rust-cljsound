@@ -124,7 +124,7 @@ impl Document {
                 actual,
             } => describe_error(code, expected, actual),
             Verdict::PossibleTypeError { ty, .. } => {
-                format!("{} (possible type error)", display_type(ty))
+                format!("{} (possible type error)", display_type_detail(ty))
             }
             Verdict::Unchecked { reason } => format!("Unchecked: {}", reason.replace('-', " ")),
         };
@@ -138,7 +138,7 @@ impl Document {
     }
 }
 
-fn describe_error(op: &str, expected: &Ty, actual: &Ty) -> String {
+fn describe_error(op: &str, expected: &Option<Ty>, actual: &Option<Ty>) -> String {
     if let Some((op, count)) = op.split_once("-arity:") {
         let expected = match op {
             "get" => "2 or 3",
@@ -149,10 +149,15 @@ fn describe_error(op: &str, expected: &Ty, actual: &Ty) -> String {
     } else {
         format!(
             "`{op}` expects {}, got {}",
-            display_type(expected),
-            display_type(actual)
+            display_type_detail(expected),
+            display_type_detail(actual)
         )
     }
+}
+
+fn display_type_detail(ty: &Option<Ty>) -> String {
+    ty.as_ref()
+        .map_or_else(|| "type too large to display".into(), display_type)
 }
 
 fn display_type(ty: &Ty) -> String {
