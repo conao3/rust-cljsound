@@ -10,16 +10,18 @@ const MAX_SEQUENCE: usize = 48;
 const CORE: &[&str] = &["let", "inc", "get", "some?", "defn", "defn-"];
 
 pub fn resolve(parsed: &ParsedSource<'_>) -> Vec<Expr> {
-    let forms = children(parsed.root());
+    let top_level = children(parsed.root());
     let mut resolver = Resolver {
         source: parsed.source(),
         excluded: HashSet::new(),
         all_excluded: false,
     };
-    resolver.namespace(&forms);
-    forms
+    top_level
         .into_iter()
-        .map(|form| resolver.lower(form, &mut Vec::new(), 0))
+        .map(|form| {
+            resolver.namespace(&[form]);
+            resolver.lower(form, &mut Vec::new(), 0)
+        })
         .collect()
 }
 
@@ -34,15 +36,15 @@ impl<'a> Resolver<'a> {
         &self.source[n.byte_range()]
     }
 
-    fn namespace(&mut self, forms: &[Node<'_>]) {
+    fn namespace(&mut self, declarations: &[Node<'_>]) {
         let source = self.source;
         let text = |n: Node<'_>| &source[n.byte_range()];
-        for &form in forms {
+        for &form in declarations {
             if form.kind() != "list_lit" {
                 continue;
             }
-            let parts = children(form);
-            let Some(head) = parts.first().map(|n| self.text(*n)) else {
+            let parts = forms(form);
+            let Some(head) = parts.first().and_then(|n| self.symbol(*n)) else {
                 continue;
             };
             match head {
@@ -73,7 +75,13 @@ impl<'a> Resolver<'a> {
                     }
                 }
                 "declare" | "clojure.core/declare" => {
-                    self.excluded.extend(parts[1..].iter().map(|n| text(*n)));
+                    for name in &parts[1..] {
+                        if let Some(name) = self.binding(*name) {
+                            self.excluded.insert(name);
+                        } else {
+                            self.all_excluded = true;
+                        }
+                    }
                 }
                 "def"
                 | "defn"

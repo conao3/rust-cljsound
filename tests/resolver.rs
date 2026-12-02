@@ -30,3 +30,17 @@ fn prefix_imports_can_rename_core_names() {
         [_, V::Unchecked { reason }] if reason == "shadowed-or-unresolved-call"
     ));
 }
+
+#[test]
+fn namespace_bindings_only_affect_current_and_later_forms() {
+    let source = concat!(
+        "(inc \"text\")\n",
+        "(defn inc [x] x)\n",
+        "(inc \"text\")\n",
+        "(clojure.core/inc \"text\")",
+    );
+    assert!(matches!(
+        &verdicts(source)[..],
+        [V::DefiniteTypeError { .. }, _, V::Unchecked { .. }, V::DefiniteTypeError { .. }]
+    ));
+}
