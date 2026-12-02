@@ -114,11 +114,14 @@ def infer (env : TEnv) : CoreExpr → Inference
       | .none => (.definiteTypeError "inc" .int64 actual, true)
       | .mixed => (.possibleTypeError "inc" .int64 actual .int64, true)
     { result verdict with diagnostic, contextual := contextArg arg }
-  | .get map key fallback => withType (infer env map) fun m =>
-    withType (infer env key) fun k =>
-      withType (infer env fallback) fun d =>
+  | .get map key fallback =>
+    let a := infer env map
+    let b := infer env key
+    let c := infer env fallback
+    let checked := withType a fun m => withType b fun k => withType c fun d =>
         if mayIndexString m k then result (.unchecked "indexed-string-get")
         else result (.accepted (getTy m d k))
+    { checked with findings := a.findings ++ b.findings ++ c.findings }
 
 def checkExpr (env : TEnv) (expr : CoreExpr) : Verdict :=
   (infer env expr).verdict
