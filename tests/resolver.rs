@@ -21,3 +21,12 @@ fn binding_metadata_does_not_change_the_symbol_name() {
         [V::Accepted { ty: T::Int64 }]
     ));
 }
+
+#[test]
+fn prefix_imports_can_rename_core_names() {
+    let source = "(ns example (:require (clojure [string :refer [upper-case] :rename {upper-case inc}])))\n(inc \"text\")";
+    assert!(matches!(
+        &verdicts(source)[..],
+        [_, V::Unchecked { reason }] if reason == "shadowed-or-unresolved-call"
+    ));
+}

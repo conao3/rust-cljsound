@@ -67,26 +67,7 @@ impl<'a> Resolver<'a> {
                                 }
                             }
                             Some(":use") => self.all_excluded = true,
-                            Some(":require") => {
-                                for spec in opts.iter().skip(1) {
-                                    if spec.kind() != "vec_lit" {
-                                        continue;
-                                    }
-                                    let spec = children(*spec);
-                                    for pair in spec.get(1..).unwrap_or_default().as_chunks::<2>().0
-                                    {
-                                        match self.text(pair[0]) {
-                                            ":refer" if self.text(pair[1]) == ":all" => {
-                                                self.all_excluded = true;
-                                            }
-                                            ":refer" | ":rename" => self
-                                                .excluded
-                                                .extend(children(pair[1]).iter().map(|n| text(*n))),
-                                            _ => {}
-                                        }
-                                    }
-                                }
-                            }
+                            Some(":require") => self.require(&opts[1..]),
                             _ => {}
                         }
                     }
@@ -120,6 +101,34 @@ impl<'a> Resolver<'a> {
                     self.all_excluded = true;
                 }
                 _ => {}
+            }
+        }
+    }
+
+    fn require(&mut self, specs: &[Node<'_>]) {
+        let mut pending = specs.to_vec();
+        while let Some(spec) = pending.pop() {
+            if !matches!(spec.kind(), "vec_lit" | "list_lit") {
+                continue;
+            }
+            let parts = forms(spec);
+            let args = parts.get(1..).unwrap_or_default();
+            if args.first().is_some_and(|n| n.kind() != "kwd_lit") {
+                pending.extend(args);
+                continue;
+            }
+            for pair in args.as_chunks::<2>().0 {
+                match self.text(pair[0]) {
+                    ":refer" if self.text(pair[1]) == ":all" => self.all_excluded = true,
+                    ":refer" | ":rename" => {
+                        for node in forms(pair[1]) {
+                            if let Some(name) = self.binding(node) {
+                                self.excluded.insert(name);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
     }
