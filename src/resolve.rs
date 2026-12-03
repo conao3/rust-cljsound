@@ -666,19 +666,23 @@ impl<'a> Resolver<'a> {
             initializers.push(self.lower(init, env, depth));
             env.push(name);
         }
+        let names = env[start..].to_vec();
+        env.extend(&names);
         let body = self.body(body, env, depth);
         env.truncate(start);
         // Loop locals may change at every recur, so do not use initial types
         // as evidence about the body.
+        let body = names.iter().fold(body, |body, _| Expr::LetE {
+            binder: synthetic_span(),
+            value: Box::new(unchecked("loop-local")),
+            body: Box::new(body),
+        });
         let body = pairs.iter().rev().zip(initializers.into_iter().rev()).fold(
             body,
-            |body, (&[binder, _], init)| Expr::Seq {
-                first: Box::new(init),
-                rest: Box::new(Expr::LetE {
-                    binder: span(binder),
-                    value: Box::new(unchecked("loop-local")),
-                    body: Box::new(body),
-                }),
+            |body, (&[binder, _], init)| Expr::LetE {
+                binder: span(binder),
+                value: Box::new(init),
+                body: Box::new(body),
             },
         );
         Expr::Seq {

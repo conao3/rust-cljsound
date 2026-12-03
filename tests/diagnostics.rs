@@ -98,6 +98,19 @@ fn loop_locals_are_not_inferred_from_the_initializer() {
 }
 
 #[test]
+fn later_loop_initializers_see_earlier_initial_values() {
+    let source = "(loop [x \"text\" y (inc x)] (inc x))";
+    let doc = Document::check(source.into(), 1).unwrap();
+    let diagnostics = doc.diagnostics(Mode::Parallel);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code, "definite-type-error");
+    assert_eq!(
+        diagnostics[0].range.start.character as usize,
+        source.find("(inc x)").unwrap()
+    );
+}
+
+#[test]
 fn lookup_checks_its_default_independently_of_the_map_type() {
     let source = "(defn example [m] (get m :present (inc \"text\")))";
     let doc = Document::check(source.into(), 1).unwrap();
