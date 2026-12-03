@@ -61,7 +61,8 @@ def child (span : Span) (a : Inference) : Inference :=
            diagnostic := false }
 
 def contextArg : CoreExpr → Bool
-  | .at _ e | .seq _ e | .collection _ e | .numericIdentity _ e => contextArg e
+  | .at span e => span.start < span.stop && contextArg e
+  | .seq _ e | .collection _ e | .numericIdentity _ e => contextArg e
   | .vectorCons a b | .conj a b => contextArg a || contextArg b
   | .assoc m k v => contextArg m || contextArg k || contextArg v
   | .var _ | .get .. | .ifE .. | .letE .. => true

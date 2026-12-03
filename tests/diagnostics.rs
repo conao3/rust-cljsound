@@ -2,6 +2,20 @@ use cljsound::document::{Document, Mode};
 use cljsound::position::Position;
 
 #[test]
+fn standalone_reports_a_failing_variadic_numeric_step() {
+    for source in ["(+ 1 \"text\" 3)", "(+ 1 2 \"text\")", "(< \"text\" 2 3)"] {
+        let doc = Document::check(source.into(), 1).unwrap();
+        let result = doc.diagnostics(Mode::Standalone);
+        assert_eq!(result.len(), 1, "{source}");
+        assert_eq!(result[0].code, "definite-type-error", "{source}");
+        assert_eq!(result[0].range.start.character, 1, "{source}");
+        assert!(doc.diagnostics(Mode::Parallel).is_empty(), "{source}");
+    }
+    let doc = Document::check("(< 2 1 \"not reached\")".into(), 1).unwrap();
+    assert!(doc.diagnostics(Mode::Standalone).is_empty());
+}
+
+#[test]
 fn unary_numeric_identities_preserve_nil_and_check_non_numbers() {
     for source in ["(+ nil)", "(* nil)"] {
         let doc = Document::check(source.into(), 1).unwrap();

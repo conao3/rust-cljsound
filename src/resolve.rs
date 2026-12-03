@@ -409,7 +409,7 @@ impl<'a> Resolver<'a> {
             },
             ("inc" | "some?" | "get" | "first" | "rest" | "next" | "count", _, n) => arity(op, n),
             ("+" | "-" | "*" | "<" | "<=" | ">" | ">=" | "==", _, _) => {
-                self.numeric(op, &nodes[1..], env, depth)
+                self.numeric(op, span(head), &nodes[1..], env, depth)
             }
             ("conj", _, 0) => Expr::EmptyVector,
             ("conj", _, 1) => args.next().unwrap(),
@@ -517,6 +517,7 @@ impl<'a> Resolver<'a> {
     fn numeric(
         &self,
         name: &str,
+        operator: Span,
         nodes: &[Node<'_>],
         env: &mut Vec<&'a str>,
         depth: usize,
@@ -552,16 +553,32 @@ impl<'a> Resolver<'a> {
                 self.lower(*left, env, depth),
                 self.lower(*right, env, depth),
             ),
-            _ => self.eager(nodes, env, depth, |mut vars| {
+            _ => self.eager(nodes, env, depth, |vars| {
+                // Generated slots are not source bindings for parallel diagnostics.
+                let mut vars = vars.map(|expr| Expr::At {
+                    span: synthetic_span(),
+                    expr: Box::new(expr),
+                });
+                let checked = |left, right| Expr::At {
+                    span: operator.clone(),
+                    expr: Box::new(number(op, left, right)),
+                };
                 if arithmetic {
                     let first = vars.next().unwrap();
-                    return vars.fold(first, |left, right| number(op, left, right));
+                    return vars.fold(first, checked);
                 }
-                let mut right = vars.next_back().unwrap();
+                let mut vars = vars.rev().peekable();
+                let mut right = vars.next().unwrap();
                 let mut result = Expr::Bool { value: true };
-                for left in vars.rev() {
+                while let Some(left) = vars.next() {
+                    // Later comparisons are skipped if an earlier pair returns false.
+                    let test = if vars.peek().is_none() {
+                        checked(left.clone(), right)
+                    } else {
+                        number(op, left.clone(), right)
+                    };
                     result = Expr::IfE {
-                        test: Box::new(number(op, left.clone(), right)),
+                        test: Box::new(test),
                         yes: Box::new(result),
                         no: Box::new(Expr::Bool { value: false }),
                     };
