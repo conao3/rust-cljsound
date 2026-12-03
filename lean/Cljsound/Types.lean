@@ -2,25 +2,13 @@ import Cljsound.Syntax
 
 namespace Cljsound
 
-inductive Ty where
-  | never
-  | nil
-  | bool
-  | int64
-  | str
-  | kw
-  | kwLit (name : String)
-  | hmapNil
-  | hmapCons (key : String) (value rest : Ty)
-  | union (left right : Ty)
-  deriving Repr, BEq, DecidableEq
-
 def Ty.consume (t : Ty) (budget : Nat) : Option Nat :=
   match budget with
   | 0 => none
   | n + 1 => match t with
     | .hmapCons _ left right | .union left right =>
       (left.consume n).bind right.consume
+    | .vector elem | .seq elem => elem.consume n
     | _ => some n
 termination_by structural t
 
@@ -49,6 +37,45 @@ def intCoverage : Ty → Coverage
   | .union l r => (intCoverage l).combine (intCoverage r)
   | _ => .none
 
+def numericIdentityCoverage : Ty → Coverage
+  | .never => .empty
+  | .nil | .int64 => .all
+  | .union l r => (numericIdentityCoverage l).combine (numericIdentityCoverage r)
+  | _ => .none
+
+def Coverage.product : Coverage → Coverage → Coverage
+  | .empty, _ | _, .empty => .empty
+  | .none, _ | _, .none => .none
+  | .all, .all => .all
+  | _, _ => .mixed
+
+def NumericOp.resultTy : NumericOp → Ty
+  | .add | .sub | .mul => .int64
+  | _ => .bool
+
+def conjTy (item : Ty) : Ty → Option Ty
+  | .never => some .never
+  | .union l r => do
+    let a ← conjTy item l
+    let b ← conjTy item r
+    return join a b
+  | .nil => some (.seq item)
+  | .vector elem => some (.vector (join item elem))
+  | .seq elem => some (.seq (join item elem))
+  | _ => none
+
+def assocTy (key : String) (value : Ty) : Ty → Option Ty
+  | .never => some .never
+  | .union l r => do
+    let a ← assocTy key value l
+    let b ← assocTy key value r
+    return join a b
+  | .nil | .hmapNil => some (.hmapCons key value .hmapNil)
+  | .hmapCons k field rest =>
+    if key == k then some (.hmapCons k value rest)
+    else (assocTy key value rest).map (.hmapCons k field)
+  | _ => none
+
 def mayString : Ty → Bool
   | .str => true
   | .union l r => mayString l || mayString r
@@ -58,6 +85,35 @@ def mayIndexString (map key : Ty) : Bool :=
   mayString map && match intCoverage key with
   | .all | .mixed => true
   | _ => false
+
+def mayVector : Ty → Bool
+  | .vector _ => true
+  | .union l r => mayVector l || mayVector r
+  | _ => false
+
+def mayIndexVector (map key : Ty) : Bool :=
+  mayVector map && match intCoverage key with
+  | .all | .mixed => true
+  | _ => false
+
+def collectionTy (op : CollectionOp) : Ty → Option Ty
+  | .never => some .never
+  | .union l r => do
+    let a ← collectionTy op l
+    let b ← collectionTy op r
+    return join a b
+  | .nil => some (match op with
+    | .first | .next => .nil
+    | .rest => .seq .never
+    | .count => .int64)
+  | .vector elem | .seq elem => some (match op with
+    | .first => join elem .nil
+    | .rest => .seq elem
+    | .next => join (.seq elem) .nil
+    | .count => .int64)
+  | .str | .hmapNil | .hmapCons .. =>
+    match op with | .count => some .int64 | _ => none
+  | _ => none
 
 def keepNil (onlyNil : Bool) : Ty → Ty
   | .never => .never

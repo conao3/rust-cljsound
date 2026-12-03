@@ -47,7 +47,27 @@ fn call<'a>(node: Node<'_>, text: &'a str) -> Option<&'a str> {
         return Some("keyword lookup");
     }
     let name = raw.strip_prefix("clojure.core/").unwrap_or(raw);
-    matches!(name, "inc" | "get" | "some?").then_some(name)
+    matches!(
+        name,
+        "inc"
+            | "get"
+            | "some?"
+            | "first"
+            | "rest"
+            | "next"
+            | "count"
+            | "assoc"
+            | "conj"
+            | "+"
+            | "-"
+            | "*"
+            | "<"
+            | "<="
+            | ">"
+            | ">="
+            | "=="
+    )
+    .then_some(name)
 }
 
 fn lowered(exprs: &[Expr]) -> HashMap<ByteRange, &Expr> {
@@ -60,15 +80,34 @@ fn lowered(exprs: &[Expr]) -> HashMap<ByteRange, &Expr> {
                 stack.push(expr);
             }
             Expr::Entry { value, rest, .. }
+            | Expr::VectorCons { value, rest }
+            | Expr::Numeric {
+                left: value,
+                right: rest,
+                ..
+            }
+            | Expr::Conj {
+                coll: value,
+                item: rest,
+            }
             | Expr::LetE {
                 value, body: rest, ..
             }
             | Expr::Seq { first: value, rest } => stack.extend([value.as_ref(), rest.as_ref()]),
             Expr::IfE { test, yes, no } => stack.extend([test.as_ref(), yes.as_ref(), no.as_ref()]),
-            Expr::Get { map, key, fallback } => {
+            Expr::Get { map, key, fallback }
+            | Expr::Assoc {
+                map,
+                key,
+                value: fallback,
+            } => {
                 stack.extend([map.as_ref(), key.as_ref(), fallback.as_ref()]);
             }
-            Expr::Inc { arg } | Expr::SomeQ { arg } => stack.push(arg),
+            Expr::Inc { arg }
+            | Expr::SomeQ { arg }
+            | Expr::Collection { arg, .. }
+            | Expr::NumericIdentity { arg, .. }
+            | Expr::AssumeInputs { body: arg, .. } => stack.push(arg),
             _ => {}
         }
     }
@@ -157,7 +196,7 @@ fn measure(source: &str, counts: &mut BTreeMap<String, Calls>) -> serde_json::Va
             })
         };
         let Some(op) = call(node, source) else {
-            if matches!(node.kind(), "list_lit" | "map_lit")
+            if matches!(node.kind(), "list_lit" | "map_lit" | "vec_lit")
                 && matches!(verdict, Some(Verdict::Accepted { .. }))
                 && let Some(hover) = typed_hover()
             {
@@ -170,7 +209,20 @@ fn measure(source: &str, counts: &mut BTreeMap<String, Calls>) -> serde_json::Va
         stats.resolved += usize::from(matches!(
             sites.get(&span),
             Some(
-                Expr::Get { .. } | Expr::Inc { .. } | Expr::SomeQ { .. } | Expr::WrongArity { .. }
+                Expr::Get { .. }
+                    | Expr::Inc { .. }
+                    | Expr::SomeQ { .. }
+                    | Expr::Collection { .. }
+                    | Expr::Assoc { .. }
+                    | Expr::Conj { .. }
+                    | Expr::Numeric { .. }
+                    | Expr::NumericIdentity { .. }
+                    | Expr::EmptyVector
+                    | Expr::Int64 { .. }
+                    | Expr::At { .. }
+                    | Expr::Seq { .. }
+                    | Expr::LetE { .. }
+                    | Expr::WrongArity { .. }
             )
         ));
         match verdict {
@@ -214,9 +266,9 @@ fn distinguishes_unreached_calls_from_resolved_calls_without_types() {
             inc.accepted,
             inc.exact_typed_hovers
         ),
-        (4, 2, 1, 1)
+        (4, 3, 2, 2)
     );
-    assert_eq!(inc.limitations.values().sum::<usize>(), 3);
+    assert_eq!(inc.limitations.values().sum::<usize>(), 2);
     assert_eq!(observations["parallel"], serde_json::json!([]));
 }
 

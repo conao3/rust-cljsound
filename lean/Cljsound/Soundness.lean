@@ -15,6 +15,8 @@ def HasType (v : Val) : Ty → Prop
   | .hmapCons key field rest => ∃ value entries,
     v = .hmap ((key, value) :: entries) ∧ HasType value field ∧
     HasType (.hmap entries) rest
+  | .vector elem => ∃ items, v = .vector items ∧ ∀ x ∈ items, HasType x elem
+  | .seq elem => ∃ items, v = .seq items ∧ ∀ x ∈ items, HasType x elem
   | .union l r => HasType v l ∨ HasType v r
 
 @[simp] theorem hasType_join (v : Val) (l r : Ty) :
@@ -285,6 +287,222 @@ theorem safe_bind {outcome : Outcome} {f : Val → Outcome} {a b : Ty}
   | ok v => exact hf v h rfl
   | error err => cases err <;> exact h
 
+theorem safe_join_left {outcome : Outcome} {l r : Ty} (h : Safe outcome l) :
+    Safe outcome (join l r) := by
+  cases outcome with
+  | ok v => exact (hasType_join ..).mpr (.inl h)
+  | error err => cases err <;> exact h
+
+theorem safe_join_right {outcome : Outcome} {l r : Ty} (h : Safe outcome r) :
+    Safe outcome (join l r) := by
+  cases outcome with
+  | ok v => exact (hasType_join ..).mpr (.inr h)
+  | error err => cases err <;> exact h
+
+theorem consVector_sound {x xs : Val} {a b : Ty}
+    (hx : HasType x a) (hs : HasType xs (.vector b)) :
+    Safe (consVector x xs) (.vector (join a b)) := by
+  obtain ⟨items, rfl, hs⟩ := hs
+  refine ⟨x :: items, rfl, ?_⟩
+  intro y hy
+  rcases List.mem_cons.mp hy with rfl | hy
+  · exact (hasType_join ..).mpr (.inl hx)
+  · exact (hasType_join ..).mpr (.inr (hs y hy))
+
+private theorem collectionItems_sound (op : CollectionOp) {items : List Val} {t : Ty}
+    (h : ∀ x ∈ items, HasType x t) :
+    Safe (.ok (match op with
+      | .first => items.headD .nil
+      | .rest => .seq items.tail
+      | .next => if items.tail.isEmpty then .nil else .seq items.tail
+      | .count => .int64 (Int64.ofNat items.length)))
+      (match op with
+      | .first => join t .nil
+      | .rest => .seq t
+      | .next => join (.seq t) .nil
+      | .count => .int64) := by
+  have hTail : HasType (.seq items.tail) (.seq t) :=
+    ⟨items.tail, rfl, fun x hx => h x (List.mem_of_mem_tail hx)⟩
+  cases op with
+  | first =>
+    change HasType (items.headD .nil) (join t .nil)
+    rw [hasType_join]
+    cases items with
+    | nil => exact .inr rfl
+    | cons x xs => exact .inl (h x (by simp))
+  | rest => exact hTail
+  | next =>
+    change HasType (if items.tail.isEmpty then .nil else .seq items.tail) (join (.seq t) .nil)
+    rw [hasType_join]
+    split
+    · exact .inr rfl
+    · exact .inl hTail
+  | count => exact ⟨_, rfl⟩
+
+theorem collectionValue_sound {op : CollectionOp} {val : Val} {input output : Ty}
+    (h : collectionTy op input = some output) (hv : HasType val input) :
+    Safe (collectionValue op val) output := by
+  induction input generalizing output with
+  | never => exact hv.elim
+  | union l r il ir =>
+    cases hl : collectionTy op l <;> cases hr : collectionTy op r <;>
+      simp [collectionTy, hl, hr] at h
+    subst output
+    exact hv.elim (fun h => safe_join_left (il hl h)) (fun h => safe_join_right (ir hr h))
+  | vector t | seq t =>
+    obtain ⟨items, rfl, hv⟩ := hv
+    simp [collectionTy] at h
+    subst output
+    exact collectionItems_sound op hv
+  | nil =>
+    change val = .nil at hv
+    subst val
+    cases op <;> simp [collectionTy] at h <;> subst output
+    · rfl
+    · exact ⟨[], rfl, by simp⟩
+    · rfl
+    · exact ⟨_, rfl⟩
+  | str =>
+    obtain ⟨s, rfl⟩ := hv
+    cases op <;> simp [collectionTy] at h
+    subst output
+    exact ⟨_, rfl⟩
+  | hmapNil =>
+    change val = .hmap [] at hv
+    subst val
+    cases op <;> simp [collectionTy] at h
+    subst output
+    exact ⟨_, rfl⟩
+  | hmapCons =>
+    obtain ⟨v, entries, rfl, _, _⟩ := hv
+    cases op <;> simp [collectionTy] at h
+    subst output
+    exact ⟨_, rfl⟩
+  | _ => simp [collectionTy] at h
+
+private theorem checkedLong_sound (n : Int) : Safe (checkedLong n) .int64 := by
+  unfold checkedLong
+  split
+  · exact ⟨_, rfl⟩
+  · trivial
+
+theorem numericValue_sound {op : NumericOp} {l r : Val}
+    (hl : HasType l .int64) (hr : HasType r .int64) :
+    Safe (numericValue op l r) op.resultTy := by
+  obtain ⟨a, rfl⟩ := hl
+  obtain ⟨b, rfl⟩ := hr
+  cases op <;> first | apply checkedLong_sound | exact ⟨_, rfl⟩
+
+private theorem numericResult_definite {op : NumericOp} {a b : Ty} {l r : Val}
+    {contextual : Bool} {code : String} {expected actual : Option Ty}
+    (hl : HasType l a) (hr : HasType r b)
+    (ht : (numericResult op a b contextual).verdict = .definiteTypeError code expected actual) :
+    numericValue op l r = .error (.typeError op.name) := by
+  have hn : ¬ (HasType l .int64 ∧ HasType r .int64) := by
+    rintro ⟨⟨x, rfl⟩, ⟨y, rfl⟩⟩
+    cases ha : intCoverage a <;> cases hb : intCoverage b <;>
+      simp [numericResult, result, ha, hb, Coverage.product] at ht
+    all_goals first | exact coverage_none ha x hl | exact coverage_none hb y hr
+  cases l <;> cases r <;> try rfl
+  exact (hn ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩).elim
+
+theorem conjValue_sound {v x : Val} {a b out : Ty}
+    (hv : HasType v a) (hx : HasType x b) (ht : conjTy b a = some out) :
+    Safe (conjValue v x) out := by
+  induction a generalizing out with
+  | never => exact hv.elim
+  | union l r il ir =>
+    cases hl : conjTy b l <;> cases hr : conjTy b r <;> simp [conjTy, hl, hr] at ht
+    subst out
+    exact hv.elim (fun h => safe_join_left (il h hl)) (fun h => safe_join_right (ir h hr))
+  | nil =>
+    change v = .nil at hv
+    subst v
+    simp [conjTy] at ht
+    subst out
+    exact ⟨[x], rfl, by simpa⟩
+  | vector t | seq t =>
+    obtain ⟨items, rfl, hv⟩ := hv
+    simp [conjTy] at ht
+    subst out
+    first
+      | refine ⟨items ++ [x], rfl, ?_⟩
+        intro y hy
+        rcases List.mem_append.mp hy with hy | hy
+        · exact (hasType_join ..).mpr (.inr (hv y hy))
+        · simp at hy
+          exact (hasType_join ..).mpr (.inl (hy ▸ hx))
+      | refine ⟨x :: items, rfl, ?_⟩
+        intro y hy
+        rcases List.mem_cons.mp hy with rfl | hy
+        · exact (hasType_join ..).mpr (.inl hx)
+        · exact (hasType_join ..).mpr (.inr (hv y hy))
+  | _ => simp [conjTy] at ht
+
+private theorem assocEntries_sound {key : String} {entries : List (String × Val)} {v : Val}
+    {a b out : Ty} (hm : HasType (.hmap entries) a) (hv : HasType v b)
+    (ht : assocTy key b a = some out) :
+    HasType (.hmap (assocEntries key v entries)) out := by
+  induction a generalizing entries out with
+  | never => exact hm.elim
+  | union l r il ir =>
+    cases hl : assocTy key b l <;> cases hr : assocTy key b r <;>
+      simp [assocTy, hl, hr] at ht
+    subst out
+    exact (hasType_join ..).mpr (hm.elim (fun h => .inl (il h hl)) (fun h => .inr (ir h hr)))
+  | hmapNil =>
+    have he : entries = [] := Val.hmap.inj hm
+    subst entries
+    simp [assocTy] at ht
+    subst out
+    exact ⟨v, [], rfl, hv, rfl⟩
+  | hmapCons k field rest _ ih =>
+    obtain ⟨old, tail, he, hh, hr⟩ := hm
+    have he := Val.hmap.inj he
+    subst entries
+    cases hk : key == k <;> simp [assocTy, hk] at ht
+    · obtain ⟨t, ht, rfl⟩ := ht
+      exact ⟨old, _, by simp [assocEntries, hk], hh, ih hr ht⟩
+    · subst out
+      exact ⟨v, tail, by simp [assocEntries, hk], hv, hr⟩
+  | _ => simp [HasType] at hm
+
+theorem assocValue_sound {key : String} {map v : Val} {a b out : Ty}
+    (hm : HasType map a) (hv : HasType v b) (ht : assocTy key b a = some out) :
+    Safe (assocValue map (.kw key) v) out := by
+  induction a generalizing out with
+  | never => exact hm.elim
+  | union l r il ir =>
+    cases hl : assocTy key b l <;> cases hr : assocTy key b r <;>
+      simp [assocTy, hl, hr] at ht
+    subst out
+    exact hm.elim (fun h => safe_join_left (il h hl)) (fun h => safe_join_right (ir h hr))
+  | nil =>
+    change map = .nil at hm
+    subst map
+    simp [assocTy] at ht
+    subst out
+    exact ⟨v, [], rfl, hv, rfl⟩
+  | hmapNil =>
+    change map = .hmap [] at hm
+    subst map
+    exact assocEntries_sound (a := .hmapNil) rfl hv ht
+  | hmapCons k field rest =>
+    obtain ⟨old, tail, rfl, hh, hr⟩ := hm
+    exact assocEntries_sound (a := .hmapCons k field rest) ⟨old, tail, rfl, hh, hr⟩ hv ht
+  | _ => simp [assocTy] at ht
+
+private theorem numericResult_sound {op : NumericOp} {a b ty : Ty} {l r : Val}
+    {contextual : Bool} (hl : HasType l a) (hr : HasType r b)
+    (ht : (numericResult op a b contextual).verdict = .accepted ty) :
+    Safe (numericValue op l r) ty := by
+  cases ha : intCoverage a <;> cases hb : intCoverage b <;>
+    simp [numericResult, result, ha, hb, Coverage.product] at ht
+  all_goals first
+    | exact (coverage_empty ha l hl).elim
+    | exact (coverage_empty hb r hr).elim
+    | subst ty; exact numericValue_sound (coverage_all ha hl) (coverage_all hb hr)
+
 theorem mayString_sound {t : Ty} {s : String} (h : HasType (.str s) t) :
     mayString t = true := by
   induction t with
@@ -295,9 +513,43 @@ theorem mayString_sound {t : Ty} {s : String} (h : HasType (.str s) t) :
   | str => rfl
   | _ => simp [HasType] at h
 
+theorem mayVector_sound {t : Ty} {items : List Val} (h : HasType (.vector items) t) :
+    mayVector t = true := by
+  induction t with
+  | union l r il ir =>
+    rcases h with h | h
+    · simp [mayVector, il h]
+    · simp [mayVector, ir h]
+  | vector => rfl
+  | _ => simp [HasType] at h
+
+private theorem numericIdentity_classify {v : Val} {t : Ty} (h : HasType v t) :
+    let c := numericIdentityCoverage t
+    c ≠ .empty ∧ (c = .all → v.isNumericIdentity = true) ∧
+      (c = .none → v.isNumericIdentity = false) := by
+  induction t with
+  | union l r il ir =>
+    rcases h with h | h
+    · have hl := il h
+      cases cl : numericIdentityCoverage l <;> cases cr : numericIdentityCoverage r <;>
+        simp_all [numericIdentityCoverage, Coverage.combine]
+    · have hr := ir h
+      cases cl : numericIdentityCoverage l <;> cases cr : numericIdentityCoverage r <;>
+        simp_all [numericIdentityCoverage, Coverage.combine]
+  | _ => cases v <;> simp_all [numericIdentityCoverage, HasType, Val.isNumericIdentity]
+
+private theorem numericIdentityResult_sound {multiply contextual : Bool} {t ty : Ty} {v : Val}
+    (hv : HasType v t) (hc : (numericIdentityResult multiply t contextual).verdict = .accepted ty) :
+    Safe (numericIdentityValue multiply v) ty := by
+  have h := numericIdentity_classify hv
+  cases ht : numericIdentityCoverage t <;> simp [numericIdentityResult, ht, result] at hc
+  · exact (h.1 ht).elim
+  · subst ty
+    simpa [numericIdentityValue, h.2.1 ht, Safe] using hv
+
 theorem getOutcome_sound {m k d : Val} {mt kt dt : Ty}
     (hm : HasType m mt) (hk : HasType k kt) (hd : HasType d dt)
-    (hIndex : mayIndexString mt kt = false) :
+    (hIndex : mayIndexString mt kt = false) (hVector : mayIndexVector mt kt = false) :
     Safe (getOutcome m k d) (getTy mt dt kt) := by
   have h := getTy_sound hm hk hd
   cases m <;> cases k <;> try exact h
@@ -307,6 +559,12 @@ theorem getOutcome_sound {m k d : Val} {mt kt dt : Ty}
     | empty => exact (coverage_empty hi _ hk).elim
     | none => exact (coverage_none hi _ hk).elim
     | all | mixed => simp [mayIndexString, hi, hs] at hIndex
+  case vector.int64 items i =>
+    have hs := mayVector_sound hm
+    cases hi : intCoverage kt with
+    | empty => exact (coverage_empty hi _ hk).elim
+    | none => exact (coverage_none hi _ hk).elim
+    | all | mixed => simp [mayIndexVector, hi, hs] at hVector
 
 theorem insertEntry_sound {key : String} {v rest : Val} {a b : Ty}
     (hv : HasType v a) (hr : HasType rest b) (hs : mapShape b = true) :
@@ -336,11 +594,15 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
     Safe (run venv expr) ty := by
   induction expr generalizing tenv venv ty with
   | «at» _ e ih => exact ih hEnv hc
-  | unchecked | wrongArity => simp [infer, result] at hc
+  | unchecked | wrongArity | assumeInputs => simp [infer, result] at hc
   | nil | bool | int64 | str | kw | emptyMap =>
     injection hc with eq
     subst ty
     first | rfl | exact ⟨_, rfl⟩
+  | emptyVector =>
+    injection hc with eq
+    subst ty
+    exact ⟨[], rfl, by simp⟩
   | var i =>
     cases h : tenv[i]?.join with
     | none => simp [infer, h, result] at hc
@@ -363,6 +625,54 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
     apply safe_bind (ir hEnv hb)
     intro r hr _
     exact insertEntry_sound hv hr hs
+  | vectorCons value rest iv ir =>
+    cases ha : (infer tenv value).verdict <;>
+      simp [infer, withType, ha, blocked, result] at hc
+    rename_i a
+    cases hb : (infer tenv rest).verdict <;> simp [hb] at hc
+    rename_i b
+    cases b <;> simp at hc
+    subst ty
+    exact safe_bind (iv hEnv ha) fun _ hv _ =>
+      safe_bind (ir hEnv hb) fun _ hr _ => consVector_sound hv hr
+  | collection op arg ia =>
+    cases ha : (infer tenv arg).verdict <;>
+      simp [infer, withType, ha, blocked, result] at hc
+    rename_i a
+    cases hb : collectionTy op a <;> simp [hb] at hc
+    subst ty
+    exact safe_bind (ia hEnv ha) fun _ hv _ => collectionValue_sound hb hv
+  | numeric op left right il ir =>
+    cases hl : (infer tenv left).verdict <;> simp [infer, withType, hl, blocked, result] at hc
+    cases hr : (infer tenv right).verdict <;> simp [hr] at hc
+    exact safe_bind (il hEnv hl) fun _ hv _ =>
+      safe_bind (ir hEnv hr) fun _ hw _ => numericResult_sound hv hw hc
+  | numericIdentity multiply arg ia =>
+    cases ha : (infer tenv arg).verdict <;> simp [infer, withType, ha, blocked, result] at hc
+    exact safe_bind (ia hEnv ha) fun _ hv _ => numericIdentityResult_sound hv hc
+  | conj coll item il ir =>
+    cases hl : (infer tenv coll).verdict <;> simp [infer, withType, hl, blocked, result] at hc
+    cases hr : (infer tenv item).verdict <;> simp [hr] at hc
+    rename_i a b
+    cases ht : conjTy b a <;> simp [ht] at hc
+    subst ty
+    exact safe_bind (il hEnv hl) fun _ hv _ =>
+      safe_bind (ir hEnv hr) fun _ hw _ => conjValue_sound hv hw ht
+  | assoc map key value im ik iv =>
+    cases hm : (infer tenv map).verdict <;> simp [infer, withType, hm, blocked, result] at hc
+    cases hk : (infer tenv key).verdict <;> simp [hk] at hc
+    cases hv : (infer tenv value).verdict <;> simp [hv] at hc
+    rename_i m k v
+    cases k <;> simp at hc
+    rename_i k
+    cases ht : assocTy k v m <;> simp [ht] at hc
+    subst ty
+    exact safe_bind (im hEnv hm) fun _ hMap _ =>
+      safe_bind (ik hEnv hk) fun key hKey _ =>
+        safe_bind (iv hEnv hv) fun _ hVal _ => by
+          change key = .kw k at hKey
+          subst key
+          exact assocValue_sound hMap hVal ht
   | letE binder value body iv ib =>
     cases ha : (infer tenv value).verdict <;> simp [infer, ha, blocked, result] at hc
     rename_i a
@@ -410,17 +720,20 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
     cases hd : (infer tenv fallback).verdict <;> simp [hd] at hc
     rename_i m k d
     cases hi : mayIndexString m k <;> simp [hi] at hc
+    cases hv : mayIndexVector m k <;> simp [hv] at hc
     subst ty
     exact safe_bind (im hEnv hm) fun _ hmv _ =>
       safe_bind (ik hEnv hk) fun _ hkv _ =>
-        safe_bind (id hEnv hd) fun _ hdv _ => getOutcome_sound hmv hkv hdv hi
+        safe_bind (id hEnv hd) fun _ hdv _ => getOutcome_sound hmv hkv hdv hi hv
 
 def FreeIn (i : Nat) : CoreExpr → Prop
   | .var j => i = j
-  | .at _ expr | .someQ expr | .inc expr => FreeIn i expr
-  | .entry _ l r | .seq l r => FreeIn i l ∨ FreeIn i r
+  | .at _ expr | .someQ expr | .inc expr | .collection _ expr | .numericIdentity _ expr =>
+    FreeIn i expr
+  | .entry _ l r | .seq l r | .vectorCons l r | .numeric _ l r | .conj l r =>
+    FreeIn i l ∨ FreeIn i r
   | .letE _ value body => FreeIn i value ∨ FreeIn (i + 1) body
-  | .ifE a b c | .get a b c => FreeIn i a ∨ FreeIn i b ∨ FreeIn i c
+  | .ifE a b c | .get a b c | .assoc a b c => FreeIn i a ∨ FreeIn i b ∨ FreeIn i c
   | _ => False
 
 def MatchesFreeEnv (venv : VEnv) (tenv : TEnv) (expr : CoreExpr) : Prop :=
@@ -444,11 +757,13 @@ private theorem infer_congr (expr : CoreExpr) {l r : TEnv}
     (h : ∀ i, FreeIn i expr → l[i]? = r[i]?) : infer l expr = infer r expr := by
   induction expr generalizing l r with
   | «at» span expr ih => simp [infer, ih h]
-  | inc arg ih | someQ arg ih => simp [infer, ih h]
+  | inc arg ih | someQ arg ih | collection _ arg ih | numericIdentity _ arg ih =>
+    simp [infer, ih h]
   | var i => simp [infer, h i rfl]
-  | entry k a b ia ib | seq a b ia ib =>
+  | entry k a b ia ib | seq a b ia ib | vectorCons a b ia ib | numeric _ a b ia ib
+  | conj a b ia ib =>
     simp [infer, ia (fun i hi => h i (.inl hi)), ib (fun i hi => h i (.inr hi))]
-  | get a b c ia ib ic =>
+  | get a b c ia ib ic | assoc a b c ia ib ic =>
     simp [infer, ia (fun i hi => h i (.inl hi)), ib (fun i hi => h i (.inr (.inl hi))),
       ic (fun i hi => h i (.inr (.inr hi)))]
   | ifE test yes no it iy ino =>
@@ -509,6 +824,12 @@ theorem checkExpr_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty}
   intro fuel hFuel
   simpa only [eval, ite_eq_left hFuel] using run_sound expr hr (limitVerdict_accepted hc)
 
+theorem checkContractBody_sound (body : CoreExpr) {inputs : List Ty} {args : VEnv} {ty : Ty}
+    (hArgs : MatchesFreeEnv args (inputs.map some) body)
+    (hc : checkExpr (inputs.map some) body = .accepted ty) :
+    ∀ fuel, body.cost ≤ fuel → Safe (eval fuel args body) ty :=
+  checkExpr_sound body hArgs hc
+
 private theorem incTypeError_sound {tenv : TEnv} {venv : VEnv} {arg : CoreExpr} {v : Val}
     {expected actual : Option Ty}
     (hEnv : MatchesEnv venv tenv) (hArg : run venv arg = .ok v)
@@ -526,11 +847,13 @@ private theorem incTypeError_sound {tenv : TEnv} {venv : VEnv} {arg : CoreExpr} 
   cases v <;> try rfl
   case int64 n => exact (coverage_none hCov n hv).elim
 
-/-- An arity error is detected before evaluating arguments. An `inc` type error
-    requires its argument to evaluate to a value. -/
+/-- A type error in a primitive call requires its operands to evaluate first. -/
 inductive CallReady (venv : VEnv) : CoreExpr → Prop
   | spanned : CallReady venv call → CallReady venv (.at span call)
   | inc : run venv arg = .ok value → CallReady venv (.inc arg)
+  | numeric : run venv left = .ok a → run venv right = .ok b →
+      CallReady venv (.numeric op left right)
+  | numericIdentity : run venv arg = .ok value → CallReady venv (.numericIdentity multiply arg)
   | wrongArity : CallReady venv (.wrongArity op count)
 
 private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : CoreExpr}
@@ -553,6 +876,24 @@ private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : 
       exact hc.1.symm
     subst code
     exact ⟨"inc", incTypeError_sound hEnv hArg hc fuel hf⟩
+  | @numeric left a right b op hLeft hRight =>
+    cases hl : (infer tenv left).verdict <;> simp [infer, withType, hl, blocked, result] at hc
+    cases hr : (infer tenv right).verdict <;> simp [hr] at hc
+    have hva := run_sound left hEnv hl
+    have hvb := run_sound right hEnv hr
+    rw [hLeft, Safe] at hva
+    rw [hRight, Safe] at hvb
+    exact ⟨op.name, by simpa [eval, hf, run, hLeft, hRight, Except.bind] using
+      numericResult_definite hva hvb hc⟩
+  | @numericIdentity arg value multiply hArg =>
+    cases ha : (infer tenv arg).verdict <;> simp [infer, withType, ha, blocked, result] at hc
+    rename_i t
+    cases ht : numericIdentityCoverage t <;> simp [numericIdentityResult, ht, result] at hc
+    have hv := run_sound arg hEnv ha
+    rw [hArg, Safe] at hv
+    have h := (numericIdentity_classify hv).2.2 ht
+    exact ⟨(if multiply then "*" else "+"),
+      by simp [eval, hf, run, hArg, Except.bind, numericIdentityValue, h]⟩
   | @wrongArity op count => exact ⟨op, by simp [eval, hf, run]⟩
 
 theorem definiteTypeError_sound {tenv : TEnv} {venv : VEnv} {call : CoreExpr}

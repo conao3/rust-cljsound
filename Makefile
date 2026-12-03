@@ -13,9 +13,11 @@ audit:
 	lake -d audit build --wfail
 
 .PHONY: check-oracle
+CLOJURE_ORACLE ?= clojure -Srepro -M:oracle
+
 check-oracle:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	  lake -d lean env lean --run "$(CURDIR)/tests/Oracle.lean" > "$$tmp/model"; \
-	  clojure -Srepro -M:oracle > "$$tmp/jvm"; \
+	  $(CLOJURE_ORACLE) > "$$tmp/jvm"; \
 	  diff -u "$$tmp/model" "$$tmp/jvm"; \
 	  echo "Clojure 1.12.7 and Lean agree on $$(wc -l < "$$tmp/model") cases"

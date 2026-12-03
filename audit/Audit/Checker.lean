@@ -17,24 +17,30 @@ private def checkedEq :
 local instance : DecidableEq (List (Verdict × List Finding)) := checkedEq
 
 private def genExpr : Nat → Gen CoreExpr
-  | 0 => Gen.elements [.nil, .int64 7, .str "7", .kw "n", .bool false, .var 0,
+  | 0 => Gen.elements [.nil, .int64 7, .str "7", .kw "n", .bool false, .var 0, .emptyVector,
       .unchecked "unsupported"] (by decide)
   | fuel + 1 => do
     let a ← genExpr fuel
     let b ← genExpr fuel
     let c ← genExpr fuel
+    let collection ← Gen.elements [CollectionOp.first, .rest, .next, .count] (by simp)
+    let numeric ← Gen.elements [NumericOp.add, .sub, .mul, .lt, .le, .gt, .ge, .eq] (by simp)
     Gen.elements [a, .at ⟨0, 2⟩ a, .inc a, .someQ a, .ifE a b c,
       .get a b c, .entry "n" a .emptyMap, .letE ⟨1, 2⟩ a b,
-      .seq a b, .wrongArity "inc" 2] (by simp)
+      .seq a b, .wrongArity "inc" 2, .collection collection a,
+      .numeric numeric a b, .vectorCons a .emptyVector, .conj a b, .assoc a (.kw "n") c,
+      .assumeInputs [.int64] a, .numericIdentity false a, .numericIdentity true a] (by simp)
 
 instance : Arbitrary CoreExpr where
   arbitrary := genExpr 2
 
 instance : Shrinkable CoreExpr where
   shrink
-    | .at _ a | .inc a | .someQ a => [a]
-    | .ifE a b c | .get a b c => [a, b, c]
-    | .entry _ a b | .letE _ a b | .seq a b => [a, b]
+    | .at _ a | .inc a | .someQ a | .collection _ a | .assumeInputs _ a
+    | .numericIdentity _ a => [a]
+    | .ifE a b c | .get a b c | .assoc a b c => [a, b, c]
+    | .entry _ a b | .letE _ a b | .seq a b | .numeric _ a b | .vectorCons a b
+    | .conj a b => [a, b]
     | _ => []
 
 private def genTy : Nat → Gen Ty
@@ -42,7 +48,7 @@ private def genTy : Nat → Gen Ty
   | fuel + 1 => do
     let a ← genTy fuel
     let b ← genTy fuel
-    Gen.elements [a, b, .union a b, .hmapCons "n" a .hmapNil] (by simp)
+    Gen.elements [a, b, .union a b, .hmapCons "n" a .hmapNil, .vector a, .seq a] (by simp)
 
 instance : Arbitrary Finding where
   arbitrary := do
@@ -50,10 +56,84 @@ instance : Arbitrary Finding where
     let width : Nat ← Gen.choose Nat 0 8 (by decide)
     let ty ← genTy 2
     let someFlag ← Gen.elements [true, false] (by decide)
-    return ⟨⟨start.toUInt64, (start + width).toUInt64⟩, .accepted ty, someFlag, !someFlag⟩
+    return ⟨⟨start.toUInt64, (start + width).toUInt64⟩, .accepted ty, someFlag, !someFlag, someFlag⟩
 
 instance : Shrinkable Finding where
   shrink f := if f.span.start = 0 then [] else [{ f with span.start := 0 }]
 
 #assay checkModule using checkModule_agrees_with_checkExpr checkModule_cons
 #assay hoverAt using hoverAt_nil hoverAt_cons
+#assay Finding.markContract using Finding.markContract_spec
+
+theorem contextArg_examples :
+    contextArg (.at ⟨0, 1⟩ (.var 0)) = true ∧
+    contextArg (.at ⟨0, 0⟩ (.var 0)) = false ∧
+    contextArg (.at ⟨0, 1⟩ (.int64 1)) = false ∧
+    contextArg .nil = false ∧
+    contextArg (.get .nil .nil .nil) = true ∧
+    contextArg (.ifE .nil .nil .nil) = true ∧
+    contextArg (.letE ⟨0, 0⟩ .nil .nil) = true ∧
+    contextArg (.seq .nil (.var 0)) = true ∧
+    contextArg (.collection .first (.var 0)) = true ∧
+    contextArg (.numericIdentity false (.var 0)) = true ∧
+    contextArg (.inc (.var 0)) = true ∧
+    contextArg (.inc (.int64 0)) = false ∧
+    contextArg (.someQ (.var 0)) = true ∧
+    contextArg (.entry "n" (.var 0) .emptyMap) = true ∧
+    contextArg (.vectorCons (.var 0) .emptyVector) = true ∧
+    contextArg (.conj .nil (.var 0)) = true ∧
+    contextArg (.assoc .nil .nil (.var 0)) = true ∧
+    contextArg (.numeric .add (.var 0) .nil) = true ∧
+    contextArg (.numeric .add .nil (.var 0)) = true ∧
+    contextArg (.numeric .add .nil .nil) = false := by decide
+
+#assay contextArg using contextArg_examples
+
+theorem collectionTy_examples :
+    collectionTy .first (.vector .int64) = some (.union .int64 .nil) ∧
+    collectionTy .rest (.vector .int64) = some (.seq .int64) ∧
+    collectionTy .next (.seq .bool) = some (.union (.seq .bool) .nil) ∧
+    collectionTy .count .hmapNil = some .int64 ∧
+    collectionTy .first .str = none := by decide
+
+theorem conjTy_examples :
+    conjTy .bool (.vector .int64) = some (.vector (.union .bool .int64)) ∧
+    conjTy .bool (.seq .int64) = some (.seq (.union .bool .int64)) ∧
+    conjTy .bool .nil = some (.seq .bool) := by decide
+
+theorem assocTy_examples :
+    assocTy "n" .int64 (.hmapCons "n" .nil .hmapNil) = some (.hmapCons "n" .int64 .hmapNil) ∧
+    assocTy "m" .int64 (.hmapCons "n" .nil .hmapNil) =
+      some (.hmapCons "n" .nil (.hmapCons "m" .int64 .hmapNil)) := by decide
+
+theorem numericResult_examples :
+    (numericResult .add .int64 .int64 false).verdict = .accepted .int64 ∧
+    (numericResult .sub .int64 .int64 false).verdict = .accepted .int64 ∧
+    (numericResult .mul .int64 .int64 false).verdict = .accepted .int64 ∧
+    (numericResult .lt .int64 .int64 false).verdict = .accepted .bool ∧
+    (numericResult .le .int64 .int64 false).verdict = .accepted .bool ∧
+    (numericResult .gt .int64 .int64 false).verdict = .accepted .bool ∧
+    (numericResult .ge .int64 .int64 false).verdict = .accepted .bool ∧
+    (numericResult .eq .int64 .int64 false).verdict = .accepted .bool ∧
+    (numericResult .add .int64 .str false).verdict = .definiteTypeError "+" (some .int64) (some .str) ∧
+    (numericResult .sub .nil .int64 false).verdict = .definiteTypeError "-" (some .int64) (some .nil) ∧
+    (numericResult .mul .str .nil false).verdict =
+      .definiteTypeError "*" (some .int64) (some (.union .str .nil)) := by decide
+
+#assay collectionTy using collectionTy_examples
+#assay conjTy using conjTy_examples
+#assay assocTy using assocTy_examples
+#assay numericResult using numericResult_examples
+
+theorem numericIdentityResult_examples :
+    numericIdentityResult false .never false = result (.accepted .never) ∧
+    numericIdentityResult false .nil false = result (.accepted .nil) ∧
+    numericIdentityResult true .int64 false = result (.accepted .int64) ∧
+    numericIdentityResult true .str true =
+      { result (.definiteTypeError "*" (some (.union .int64 .nil)) (some .str)) with
+        diagnostic := true, contextual := true } ∧
+    numericIdentityResult false (.union .str .nil) false =
+      { result (.possibleTypeError "+" (some (.union .int64 .nil))
+          (some (.union .str .nil)) (some (.union .int64 .nil))) with diagnostic := true } := by decide
+
+#assay numericIdentityResult using numericIdentityResult_examples

@@ -72,7 +72,7 @@ impl Document {
                 if !f.diagnostic || (matches!(mode, Mode::Parallel) && !f.contextual) {
                     return None;
                 }
-                let (severity, code, message) = match &f.verdict {
+                let (severity, code, mut message) = match &f.verdict {
                     Verdict::DefiniteTypeError {
                         code,
                         expected,
@@ -97,6 +97,9 @@ impl Document {
                     ),
                     _ => return None,
                 };
+                if f.contract {
+                    message.push_str(" (under the Malli input contract)");
+                }
                 Some(Diagnostic {
                     range: self.lines.range(&self.text, &f.span)?,
                     severity,
@@ -116,7 +119,7 @@ impl Document {
             .cloned()
             .collect();
         let finding = generated::hover_at(candidates, offset)?;
-        let value = match &finding.verdict {
+        let mut value = match &finding.verdict {
             Verdict::Accepted { ty } => display_type(ty),
             Verdict::DefiniteTypeError {
                 code,
@@ -128,6 +131,9 @@ impl Document {
             }
             Verdict::Unchecked { reason } => format!("Unchecked: {}", reason.replace('-', " ")),
         };
+        if finding.contract {
+            value.push_str(" (under the Malli input contract)");
+        }
         Some(Hover {
             range: self.lines.range(&self.text, &finding.span)?,
             contents: Markup {
@@ -140,9 +146,13 @@ impl Document {
 
 fn describe_error(op: &str, expected: &Option<Ty>, actual: &Option<Ty>) -> String {
     if let Some((op, count)) = op.split_once("-arity:") {
+        if op == "assoc" {
+            return format!("`assoc` expects a map and a key/value pair, got {count} argument(s)");
+        }
         let expected = match op {
             "get" => "2 or 3",
             "keyword lookup" => "1 or 2",
+            "-" | "<" | "<=" | ">" | ">=" | "==" => "at least 1",
             _ => "1",
         };
         format!("`{op}` expects {expected} argument(s), got {count}")
@@ -169,6 +179,8 @@ fn display_type(ty: &Ty) -> String {
         Ty::Str => "String".into(),
         Ty::Kw => "Keyword".into(),
         Ty::KwLit { name } => format!(":{name}"),
+        Ty::Vector { elem } => format!("Vector ({})", display_type(elem)),
+        Ty::Seq { elem } => format!("Seq ({})", display_type(elem)),
         Ty::HmapNil => "{}".into(),
         Ty::HmapCons { .. } => {
             let mut fields = BTreeMap::new();

@@ -14,10 +14,13 @@ private def tag : Verdict → String
 def main : IO Unit := do
   let exprs := [.at ⟨0, 12⟩ (.inc (.at ⟨5, 6⟩ (.int64 7))), .inc .nil,
     .inc (.ifE (.bool false) (.int64 7) (.str "s")), .unchecked "external",
-    .get (.entry "n" .nil .emptyMap) (.kw "n") (.int64 0)]
+    .get (.entry "n" .nil .emptyMap) (.kw "n") (.int64 0),
+    .collection .count (.conj (.vectorCons (.nil) .emptyVector) (.str "s")),
+    .get (.assoc .nil (.kw "n") (.numeric .add (.int64 4) (.int64 2))) (.kw "n") .nil,
+    .assumeInputs [.int64] (.at ⟨20, 27⟩ (.inc (.var 0)))]
   let checked := checkModule exprs
   for (verdict, _) in checked do IO.println (tag verdict)
-  for cursor in [4, 5, 6, 12] do
+  for cursor in [4, 5, 6, 12, 20] do
     match hoverAt (checked.flatMap Prod.snd) cursor with
-    | some f => IO.println s!"{f.span.start}:{f.span.stop}:{tag f.verdict}"
+    | some f => IO.println s!"{f.span.start}:{f.span.stop}:{tag f.verdict}:{f.contract}"
     | none => IO.println "not-found"
