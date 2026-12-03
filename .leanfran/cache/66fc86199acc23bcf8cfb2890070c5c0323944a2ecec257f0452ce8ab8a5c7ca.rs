@@ -5151,57 +5151,164 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__5(
     clippy::all
 )]
 pub(crate) unsafe fn l_Cljsound_contextArg(mut x_1: Obj) -> u8 {
-    let mut x_2: Obj = rt::lean_box(0);
-    let mut x_3: u8 = 0;
+    let mut x_3: Obj = rt::lean_box(0);
     let mut x_4: Obj = rt::lean_box(0);
     let mut x_5: u8 = 0;
     let mut x_6: u8 = 0;
-    let mut x_7: u8 = 0;
+    let mut x_7: Obj = rt::lean_box(0);
     let mut x_8: u8 = 0;
-    let mut x_9: u8 = 0;
+    let mut x_9: Obj = rt::lean_box(0);
     let mut x_10: u8 = 0;
+    let mut x_11: Obj = rt::lean_box(0);
+    let mut x_12: u8 = 0;
+    let mut x_13: Obj = rt::lean_box(0);
+    let mut x_14: Obj = rt::lean_box(0);
+    let mut x_15: Obj = rt::lean_box(0);
+    let mut x_16: Obj = rt::lean_box(0);
+    let mut x_17: Obj = rt::lean_box(0);
+    let mut x_18: Obj = rt::lean_box(0);
+    let mut x_19: Obj = rt::lean_box(0);
+    let mut x_21: u8 = 0;
+    let mut x_22: u8 = 0;
+    let mut x_23: u8 = 0;
+    let mut x_24: u8 = 0;
+    let mut x_25: u8 = 0;
+    let mut x_26: u8 = 0;
+    let mut x_27: u8 = 0;
+    let mut x_28: u8 = 0;
+    let mut x_29: u8 = 0;
     let mut __blk: u32 = 0;
     'body: loop {
         match __blk {
             0 => match rt::lean_obj_tag(x_1) {
                 0 => {
-                    x_2 = rt::lean_ctor_get(x_1, 1);
+                    x_7 = rt::lean_ctor_get(x_1, 1);
                     {
-                        let t_0 = x_2;
+                        let t_0 = x_7;
                         x_1 = t_0;
                     }
                     __blk = 0;
                     continue 'body;
                 }
                 19 => {
-                    x_4 = rt::lean_ctor_get(x_1, 1);
+                    x_9 = rt::lean_ctor_get(x_1, 1);
                     {
-                        let t_0 = x_4;
+                        let t_0 = x_9;
                         x_1 = t_0;
                     }
                     __blk = 0;
                     continue 'body;
                 }
+                13 => {
+                    x_11 = rt::lean_ctor_get(x_1, 0);
+                    {
+                        let t_0 = x_11;
+                        x_1 = t_0;
+                    }
+                    __blk = 0;
+                    continue 'body;
+                }
+                12 => {
+                    x_13 = rt::lean_ctor_get(x_1, 0);
+                    x_14 = rt::lean_ctor_get(x_1, 1);
+                    {
+                        let t_0 = x_13;
+                        let t_1 = x_14;
+                        x_3 = t_0;
+                        x_4 = t_1;
+                    }
+                    __blk = 1;
+                    continue 'body;
+                }
+                15 => {
+                    x_15 = rt::lean_ctor_get(x_1, 0);
+                    x_16 = rt::lean_ctor_get(x_1, 1);
+                    {
+                        let t_0 = x_15;
+                        let t_1 = x_16;
+                        x_3 = t_0;
+                        x_4 = t_1;
+                    }
+                    __blk = 1;
+                    continue 'body;
+                }
+                16 => {
+                    x_17 = rt::lean_ctor_get(x_1, 0);
+                    x_18 = rt::lean_ctor_get(x_1, 1);
+                    x_19 = rt::lean_ctor_get(x_1, 2);
+                    x_23 = l_Cljsound_contextArg(x_17);
+                    match x_23 as u32 {
+                        0 => {
+                            x_24 = l_Cljsound_contextArg(x_18);
+                            {
+                                let t_0 = x_24;
+                                x_21 = t_0;
+                            }
+                            __blk = 2;
+                            continue 'body;
+                        }
+                        1 => {
+                            {
+                                let t_0 = x_23;
+                                x_21 = t_0;
+                            }
+                            __blk = 2;
+                            continue 'body;
+                        }
+                        _ => rt::lean_internal_panic_unreachable(),
+                    }
+                }
                 8 => {
-                    x_6 = 1u8;
-                    return x_6;
+                    x_25 = 1u8;
+                    return x_25;
                 }
                 23 => {
-                    x_7 = 1u8;
-                    return x_7;
+                    x_26 = 1u8;
+                    return x_26;
                 }
                 20 => {
-                    x_8 = 1u8;
-                    return x_8;
+                    x_27 = 1u8;
+                    return x_27;
                 }
                 17 => {
-                    x_9 = 1u8;
-                    return x_9;
+                    x_28 = 1u8;
+                    return x_28;
                 }
                 _ => {
-                    x_10 = 0u8;
-                    return x_10;
+                    x_29 = 0u8;
+                    return x_29;
                 }
+            },
+            1 => {
+                x_5 = l_Cljsound_contextArg(x_3);
+                match x_5 as u32 {
+                    0 => {
+                        {
+                            let t_0 = x_4;
+                            x_1 = t_0;
+                        }
+                        __blk = 0;
+                        continue 'body;
+                    }
+                    1 => {
+                        return x_5;
+                    }
+                    _ => rt::lean_internal_panic_unreachable(),
+                }
+            }
+            2 => match x_21 as u32 {
+                0 => {
+                    {
+                        let t_0 = x_19;
+                        x_1 = t_0;
+                    }
+                    __blk = 0;
+                    continue 'body;
+                }
+                1 => {
+                    return x_21;
+                }
+                _ => rt::lean_internal_panic_unreachable(),
             },
             _ => rt::lean_internal_panic_unreachable(),
         }

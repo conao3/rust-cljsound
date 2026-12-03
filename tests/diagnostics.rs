@@ -2,6 +2,17 @@ use cljsound::document::{Document, Mode};
 use cljsound::position::Position;
 
 #[test]
+fn parallel_collection_errors_depend_on_source_context() {
+    let local = Document::check("(let [xs []] (inc (first xs)))".into(), 1).unwrap();
+    let literal = Document::check("(inc (first []))".into(), 1).unwrap();
+    assert_eq!(
+        local.diagnostics(Mode::Parallel)[0].code,
+        "definite-type-error"
+    );
+    assert!(literal.diagnostics(Mode::Parallel).is_empty());
+}
+
+#[test]
 fn closed_malli_input_contract_labels_hover_and_flags_absent_keys() {
     let schema = "; cljsound-input [:=> [:cat [:map {:closed true} [:line :int]]] :any]\n";
     let source = "(defn position [p] [(inc (:line p)) (inc (:lin p))])";
