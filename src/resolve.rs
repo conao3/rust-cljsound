@@ -414,7 +414,7 @@ impl<'a> Resolver<'a> {
             ("conj", _, 0) => Expr::EmptyVector,
             ("conj", _, 1) => args.next().unwrap(),
             ("conj", _, 2) => conj(args.next().unwrap(), args.next().unwrap()),
-            ("conj", _, _) => self.eager(&nodes[1..], env, depth, |mut vars, _| {
+            ("conj", _, _) => self.eager(&nodes[1..], env, depth, |mut vars| {
                 let first = vars.next().unwrap();
                 vars.fold(first, conj)
             }),
@@ -424,7 +424,7 @@ impl<'a> Resolver<'a> {
                 args.next().unwrap(),
                 args.next().unwrap(),
             ),
-            ("assoc", _, n) if n % 2 == 1 => self.eager(&nodes[1..], env, depth, |mut vars, _| {
+            ("assoc", _, n) if n % 2 == 1 => self.eager(&nodes[1..], env, depth, |mut vars| {
                 let mut map = vars.next().unwrap();
                 while let Some(key) = vars.next() {
                     map = assoc(map, key, vars.next().unwrap());
@@ -486,7 +486,7 @@ impl<'a> Resolver<'a> {
         nodes: &[Node<'_>],
         env: &mut Vec<&'a str>,
         depth: usize,
-        body: impl FnOnce(std::vec::IntoIter<Expr>, &[Expr]) -> Expr,
+        body: impl FnOnce(std::vec::IntoIter<Expr>) -> Expr,
     ) -> Expr {
         if nodes.len() > MAX_SEQUENCE {
             return unchecked("argument-limit");
@@ -498,21 +498,32 @@ impl<'a> Resolver<'a> {
             env.push("");
         }
         env.truncate(start);
+        let contexts = inits
+            .iter()
+            .map(|init| context_arg(init.clone()))
+            .collect::<Vec<_>>();
         let vars = (0..nodes.len())
             .rev()
-            .map(|index| Expr::Var {
-                index: index.into(),
+            .zip(&contexts)
+            .map(|(index, &contextual)| {
+                with_source_context(
+                    Expr::Var {
+                        index: index.into(),
+                    },
+                    contextual,
+                )
             })
             .collect::<Vec<_>>();
-        let body = body(vars.into_iter(), &inits);
-        inits
+        let lowered = inits
             .into_iter()
             .rev()
-            .fold(body, |body, value| Expr::LetE {
+            .fold(body(vars.into_iter()), |body, value| Expr::LetE {
                 binder: synthetic_span(),
                 value: Box::new(value),
                 body: Box::new(body),
-            })
+            });
+        // Generated let bindings must not make a literal-only call contextual.
+        with_source_context(lowered, contexts.into_iter().any(|contextual| contextual))
     }
 
     fn numeric(
@@ -554,17 +565,7 @@ impl<'a> Resolver<'a> {
                 self.lower(*left, env, depth),
                 self.lower(*right, env, depth),
             ),
-            _ => self.eager(nodes, env, depth, |vars, inits| {
-                let mut vars = vars.zip(inits).map(|(expr, init)| {
-                    if context_arg(init.clone()) {
-                        expr
-                    } else {
-                        Expr::At {
-                            span: synthetic_span(),
-                            expr: Box::new(expr),
-                        }
-                    }
-                });
+            _ => self.eager(nodes, env, depth, |mut vars| {
                 let checked = |left, right| Expr::At {
                     span: operator.clone(),
                     expr: Box::new(number(op, left, right)),
@@ -931,6 +932,17 @@ fn span(n: Node<'_>) -> Span {
 
 fn synthetic_span() -> Span {
     Span { start: 0, stop: 0 }
+}
+
+fn with_source_context(expr: Expr, contextual: bool) -> Expr {
+    if contextual {
+        expr
+    } else {
+        Expr::At {
+            span: synthetic_span(),
+            expr: Box::new(expr),
+        }
+    }
 }
 
 fn unchecked(reason: &str) -> Expr {

@@ -16,11 +16,27 @@ fn standalone_reports_a_failing_variadic_numeric_step() {
 }
 
 #[test]
+fn nested_literal_calls_do_not_create_parallel_context() {
+    for source in [
+        "(+ (+ 1 2 3) 4 \"text\")",
+        "(+ (+ 1 2 3) \"text\")",
+        "(inc (< 1 2 3))",
+        "(inc (conj [] \"text\" \"more\"))",
+        "(inc (assoc {} :x 1 :y 2))",
+    ] {
+        let doc = Document::check(source.into(), 1).unwrap();
+        assert_eq!(doc.diagnostics(Mode::Standalone).len(), 1, "{source}");
+        assert!(doc.diagnostics(Mode::Parallel).is_empty(), "{source}");
+    }
+}
+
+#[test]
 fn parallel_variadic_numeric_errors_keep_source_context() {
     for source in [
         "(let [x \"text\"] (+ 1 2 x))",
         "(let [x \"text\"] (+ x 1 2))",
         "(let [x 1] (+ x 2 \"text\"))",
+        "(let [x 1] (+ (+ x 2 3) 4 \"text\"))",
         "(let [x \"text\"] (< 1 x 3))",
     ] {
         let doc = Document::check(source.into(), 1).unwrap();
@@ -30,7 +46,7 @@ fn parallel_variadic_numeric_errors_keep_source_context() {
             assert_eq!(result[0].code, "definite-type-error", "{source}");
             assert_eq!(
                 result[0].range.start.character as usize,
-                source.rfind('(').unwrap() + 1,
+                source.find("] (").unwrap() + 3,
                 "{source}"
             );
         }
