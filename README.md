@@ -62,6 +62,8 @@ closed keyword maps with required and absent keys, local `let`, `if`, `some?`,
 two- and three-argument `get`, keyword lookup, vectors and sequences,
 `first`, `rest`, `next`, `count`, `assoc` on keyword maps, `conj` on
 vectors and sequences, and integer `inc`, `+`, `-`, `*` and numeric comparisons.
+Unary `+` and `*` also preserve `nil`. For a comparison chain, the checker
+does not report errors in later pairs that may be skipped.
 The model represents `count` results as `Int64` without modeling JVM boxing.
 The resolver lowers `when-let`, `if-let`, `if-some` and `cond` into this core.
 For that fragment,

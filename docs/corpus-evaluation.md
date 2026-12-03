@@ -204,12 +204,12 @@ corpus-wide bound.
 
 | File | Input | Mode | Edit → diagnostic p95 | Hover p95 |
 | --- | --- | --- | ---: | ---: |
-| `shared.clj` | None | parallel | 5.302 ms | 0.393 ms |
-| `shared.clj` | None | standalone | 5.469 ms | 0.431 ms |
-| `shared.clj` | Malli contract | parallel | 3.171 ms | 0.397 ms |
-| `shared.clj` | Malli contract | standalone | 3.322 ms | 0.417 ms |
-| `runtime.clj` | None | parallel | 6.365 ms | 0.390 ms |
-| `runtime.clj` | None | standalone | 6.691 ms | 0.499 ms |
+| `shared.clj` | None | parallel | 3.328 ms | 0.369 ms |
+| `shared.clj` | None | standalone | 3.343 ms | 0.374 ms |
+| `shared.clj` | Malli contract | parallel | 3.691 ms | 0.397 ms |
+| `shared.clj` | Malli contract | standalone | 3.566 ms | 0.137 ms |
+| `runtime.clj` | None | parallel | 6.316 ms | 0.087 ms |
+| `runtime.clj` | None | standalone | 6.654 ms | 0.286 ms |
 
 To reproduce, use the corpus test above. For the opt-in pair, place this
 comment directly before `position->row-col` in **both** copies of
