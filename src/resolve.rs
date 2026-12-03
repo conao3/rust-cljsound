@@ -468,14 +468,17 @@ impl<'a> Resolver<'a> {
         if !remainder.is_empty() || pairs.len() > MAX_SEQUENCE {
             return unchecked("invalid-cond");
         }
-        pairs
-            .iter()
-            .rev()
-            .fold(Expr::Nil, |no, &[test, yes]| Expr::IfE {
+        pairs.iter().rev().fold(Expr::Nil, |no, &[test, yes]| {
+            let yes = self.lower(yes, env, depth);
+            if self.keyword(test) == Some("else") {
+                return yes;
+            }
+            Expr::IfE {
                 test: Box::new(self.lower(test, env, depth)),
-                yes: Box::new(self.lower(yes, env, depth)),
+                yes: Box::new(yes),
                 no: Box::new(no),
-            })
+            }
+        })
     }
 
     fn eager(

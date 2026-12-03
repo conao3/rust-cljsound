@@ -73,6 +73,28 @@ fn if_some_keeps_false_and_narrows_the_bound_value() {
 }
 
 #[test]
+fn cond_else_removes_the_implicit_nil_result() {
+    let source = "(inc (cond false 1 :else 2))";
+    let doc = Document::check(source.into(), 1).unwrap();
+    assert!(doc.diagnostics(Mode::Standalone).is_empty());
+    assert_eq!(
+        doc.hover(Position {
+            line: 0,
+            character: 0
+        })
+        .unwrap()
+        .contents
+        .value,
+        "Int64"
+    );
+    let partial = Document::check("(inc (cond false 1))".into(), 1).unwrap();
+    assert_eq!(
+        partial.diagnostics(Mode::Standalone)[0].code,
+        "possible-type-error"
+    );
+}
+
+#[test]
 fn destructured_parameters_do_not_hide_independent_checks_or_resolve_shadowed_calls() {
     let source = "(defn example [{:keys [inc]} [get]] (inc nil) (get nil) (clojure.core/inc nil))";
     let doc = Document::check(source.into(), 1).unwrap();
