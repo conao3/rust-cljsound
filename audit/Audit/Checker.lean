@@ -65,6 +65,25 @@ instance : Shrinkable Finding where
 #assay hoverAt using hoverAt_nil hoverAt_cons
 #assay Finding.markContract using Finding.markContract_spec
 
+theorem contextArg_examples :
+    contextArg (.at ⟨0, 1⟩ (.var 0)) = true ∧
+    contextArg (.at ⟨0, 0⟩ (.var 0)) = false ∧
+    contextArg .nil = false ∧
+    contextArg (.get .nil .nil .nil) = true ∧
+    contextArg (.ifE .nil .nil .nil) = true ∧
+    contextArg (.letE ⟨0, 0⟩ .nil .nil) = true ∧
+    contextArg (.seq .nil (.var 0)) = true ∧
+    contextArg (.collection .first (.var 0)) = true ∧
+    contextArg (.numericIdentity false (.var 0)) = true ∧
+    contextArg (.vectorCons (.var 0) .emptyVector) = true ∧
+    contextArg (.conj .nil (.var 0)) = true ∧
+    contextArg (.assoc .nil .nil (.var 0)) = true ∧
+    contextArg (.numeric .add (.var 0) .nil) = true ∧
+    contextArg (.numeric .add .nil (.var 0)) = true ∧
+    contextArg (.numeric .add .nil .nil) = false := by decide
+
+#assay contextArg using contextArg_examples
+
 theorem collectionTy_examples :
     collectionTy .first (.vector .int64) = some (.union .int64 .nil) ∧
     collectionTy .rest (.vector .int64) = some (.seq .int64) ∧

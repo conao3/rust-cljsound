@@ -16,6 +16,31 @@ fn standalone_reports_a_failing_variadic_numeric_step() {
 }
 
 #[test]
+fn parallel_variadic_numeric_errors_keep_source_context() {
+    for source in [
+        "(let [x \"text\"] (+ 1 2 x))",
+        "(let [x \"text\"] (+ x 1 2))",
+        "(let [x 1] (+ x 2 \"text\"))",
+        "(let [x \"text\"] (< 1 x 3))",
+    ] {
+        let doc = Document::check(source.into(), 1).unwrap();
+        for mode in [Mode::Standalone, Mode::Parallel] {
+            let result = doc.diagnostics(mode);
+            assert_eq!(result.len(), 1, "{source}");
+            assert_eq!(result[0].code, "definite-type-error", "{source}");
+            assert_eq!(
+                result[0].range.start.character as usize,
+                source.rfind('(').unwrap() + 1,
+                "{source}"
+            );
+        }
+    }
+    let doc = Document::check("(let [x \"text\"] (< 2 1 x))".into(), 1).unwrap();
+    assert!(doc.diagnostics(Mode::Standalone).is_empty());
+    assert!(doc.diagnostics(Mode::Parallel).is_empty());
+}
+
+#[test]
 fn unary_numeric_identities_preserve_nil_and_check_non_numbers() {
     for source in ["(+ nil)", "(* nil)"] {
         let doc = Document::check(source.into(), 1).unwrap();
