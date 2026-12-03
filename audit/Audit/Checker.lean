@@ -68,6 +68,7 @@ instance : Shrinkable Finding where
 theorem contextArg_examples :
     contextArg (.at ⟨0, 1⟩ (.var 0)) = true ∧
     contextArg (.at ⟨0, 0⟩ (.var 0)) = false ∧
+    contextArg (.at ⟨0, 1⟩ (.int64 1)) = false ∧
     contextArg .nil = false ∧
     contextArg (.get .nil .nil .nil) = true ∧
     contextArg (.ifE .nil .nil .nil) = true ∧
@@ -75,6 +76,10 @@ theorem contextArg_examples :
     contextArg (.seq .nil (.var 0)) = true ∧
     contextArg (.collection .first (.var 0)) = true ∧
     contextArg (.numericIdentity false (.var 0)) = true ∧
+    contextArg (.inc (.var 0)) = true ∧
+    contextArg (.inc (.int64 0)) = false ∧
+    contextArg (.someQ (.var 0)) = true ∧
+    contextArg (.entry "n" (.var 0) .emptyMap) = true ∧
     contextArg (.vectorCons (.var 0) .emptyVector) = true ∧
     contextArg (.conj .nil (.var 0)) = true ∧
     contextArg (.assoc .nil .nil (.var 0)) = true ∧

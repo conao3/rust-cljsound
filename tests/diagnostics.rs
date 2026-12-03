@@ -20,6 +20,7 @@ fn nested_literal_calls_do_not_create_parallel_context() {
     for source in [
         "(+ (+ 1 2 3) 4 \"text\")",
         "(+ (+ 1 2 3) \"text\")",
+        "(+ (+ (inc 1) 2 3) 4 \"text\")",
         "(inc (< 1 2 3))",
         "(inc (conj [] \"text\" \"more\"))",
         "(inc (assoc {} :x 1 :y 2))",
@@ -37,6 +38,9 @@ fn parallel_variadic_numeric_errors_keep_source_context() {
         "(let [x \"text\"] (+ x 1 2))",
         "(let [x 1] (+ x 2 \"text\"))",
         "(let [x 1] (+ (+ x 2 3) 4 \"text\"))",
+        "(let [x 1] (+ (+ (inc x) 2 3) 4 \"text\"))",
+        "(let [x 1] (+ 1 (some? x) 3))",
+        "(let [x 1] (+ 1 {:x x} 3))",
         "(let [x \"text\"] (< 1 x 3))",
     ] {
         let doc = Document::check(source.into(), 1).unwrap();
