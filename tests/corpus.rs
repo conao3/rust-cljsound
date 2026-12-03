@@ -106,6 +106,7 @@ fn lowered(exprs: &[Expr]) -> HashMap<ByteRange, &Expr> {
             Expr::Inc { arg }
             | Expr::SomeQ { arg }
             | Expr::Collection { arg, .. }
+            | Expr::NumericIdentity { arg, .. }
             | Expr::AssumeInputs { body: arg, .. } => stack.push(arg),
             _ => {}
         }
@@ -215,6 +216,7 @@ fn measure(source: &str, counts: &mut BTreeMap<String, Calls>) -> serde_json::Va
                     | Expr::Assoc { .. }
                     | Expr::Conj { .. }
                     | Expr::Numeric { .. }
+                    | Expr::NumericIdentity { .. }
                     | Expr::EmptyVector
                     | Expr::Int64 { .. }
                     | Expr::At { .. }

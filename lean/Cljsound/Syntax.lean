@@ -54,6 +54,7 @@ inductive CoreExpr where
   | vectorCons (value rest : CoreExpr)
   | collection (op : CollectionOp) (arg : CoreExpr)
   | numeric (op : NumericOp) (left right : CoreExpr)
+  | numericIdentity (multiply : Bool) (arg : CoreExpr)
   | conj (coll item : CoreExpr)
   | assoc (map key value : CoreExpr)
   | letE (binder : Span) (value body : CoreExpr)

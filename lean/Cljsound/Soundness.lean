@@ -523,6 +523,30 @@ theorem mayVector_sound {t : Ty} {items : List Val} (h : HasType (.vector items)
   | vector => rfl
   | _ => simp [HasType] at h
 
+private theorem numericIdentity_classify {v : Val} {t : Ty} (h : HasType v t) :
+    let c := numericIdentityCoverage t
+    c ≠ .empty ∧ (c = .all → v.isNumericIdentity = true) ∧
+      (c = .none → v.isNumericIdentity = false) := by
+  induction t with
+  | union l r il ir =>
+    rcases h with h | h
+    · have hl := il h
+      cases cl : numericIdentityCoverage l <;> cases cr : numericIdentityCoverage r <;>
+        simp_all [numericIdentityCoverage, Coverage.combine]
+    · have hr := ir h
+      cases cl : numericIdentityCoverage l <;> cases cr : numericIdentityCoverage r <;>
+        simp_all [numericIdentityCoverage, Coverage.combine]
+  | _ => cases v <;> simp_all [numericIdentityCoverage, HasType, Val.isNumericIdentity]
+
+private theorem numericIdentityResult_sound {multiply contextual : Bool} {t ty : Ty} {v : Val}
+    (hv : HasType v t) (hc : (numericIdentityResult multiply t contextual).verdict = .accepted ty) :
+    Safe (numericIdentityValue multiply v) ty := by
+  have h := numericIdentity_classify hv
+  cases ht : numericIdentityCoverage t <;> simp [numericIdentityResult, ht, result] at hc
+  · exact (h.1 ht).elim
+  · subst ty
+    simpa [numericIdentityValue, h.2.1 ht, Safe] using hv
+
 theorem getOutcome_sound {m k d : Val} {mt kt dt : Ty}
     (hm : HasType m mt) (hk : HasType k kt) (hd : HasType d dt)
     (hIndex : mayIndexString mt kt = false) (hVector : mayIndexVector mt kt = false) :
@@ -623,6 +647,9 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
     cases hr : (infer tenv right).verdict <;> simp [hr] at hc
     exact safe_bind (il hEnv hl) fun _ hv _ =>
       safe_bind (ir hEnv hr) fun _ hw _ => numericResult_sound hv hw hc
+  | numericIdentity multiply arg ia =>
+    cases ha : (infer tenv arg).verdict <;> simp [infer, withType, ha, blocked, result] at hc
+    exact safe_bind (ia hEnv ha) fun _ hv _ => numericIdentityResult_sound hv hc
   | conj coll item il ir =>
     cases hl : (infer tenv coll).verdict <;> simp [infer, withType, hl, blocked, result] at hc
     cases hr : (infer tenv item).verdict <;> simp [hr] at hc
@@ -701,7 +728,8 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
 
 def FreeIn (i : Nat) : CoreExpr → Prop
   | .var j => i = j
-  | .at _ expr | .someQ expr | .inc expr | .collection _ expr => FreeIn i expr
+  | .at _ expr | .someQ expr | .inc expr | .collection _ expr | .numericIdentity _ expr =>
+    FreeIn i expr
   | .entry _ l r | .seq l r | .vectorCons l r | .numeric _ l r | .conj l r =>
     FreeIn i l ∨ FreeIn i r
   | .letE _ value body => FreeIn i value ∨ FreeIn (i + 1) body
@@ -729,7 +757,8 @@ private theorem infer_congr (expr : CoreExpr) {l r : TEnv}
     (h : ∀ i, FreeIn i expr → l[i]? = r[i]?) : infer l expr = infer r expr := by
   induction expr generalizing l r with
   | «at» span expr ih => simp [infer, ih h]
-  | inc arg ih | someQ arg ih | collection _ arg ih => simp [infer, ih h]
+  | inc arg ih | someQ arg ih | collection _ arg ih | numericIdentity _ arg ih =>
+    simp [infer, ih h]
   | var i => simp [infer, h i rfl]
   | entry k a b ia ib | seq a b ia ib | vectorCons a b ia ib | numeric _ a b ia ib
   | conj a b ia ib =>
@@ -824,6 +853,7 @@ inductive CallReady (venv : VEnv) : CoreExpr → Prop
   | inc : run venv arg = .ok value → CallReady venv (.inc arg)
   | numeric : run venv left = .ok a → run venv right = .ok b →
       CallReady venv (.numeric op left right)
+  | numericIdentity : run venv arg = .ok value → CallReady venv (.numericIdentity multiply arg)
   | wrongArity : CallReady venv (.wrongArity op count)
 
 private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : CoreExpr}
@@ -855,6 +885,15 @@ private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : 
     rw [hRight, Safe] at hvb
     exact ⟨op.name, by simpa [eval, hf, run, hLeft, hRight, Except.bind] using
       numericResult_definite hva hvb hc⟩
+  | @numericIdentity arg value multiply hArg =>
+    cases ha : (infer tenv arg).verdict <;> simp [infer, withType, ha, blocked, result] at hc
+    rename_i t
+    cases ht : numericIdentityCoverage t <;> simp [numericIdentityResult, ht, result] at hc
+    have hv := run_sound arg hEnv ha
+    rw [hArg, Safe] at hv
+    have h := (numericIdentity_classify hv).2.2 ht
+    exact ⟨(if multiply then "*" else "+"),
+      by simp [eval, hf, run, hArg, Except.bind, numericIdentityValue, h]⟩
   | @wrongArity op count => exact ⟨op, by simp [eval, hf, run]⟩
 
 theorem definiteTypeError_sound {tenv : TEnv} {venv : VEnv} {call : CoreExpr}

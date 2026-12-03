@@ -2,6 +2,29 @@ use cljsound::document::{Document, Mode};
 use cljsound::position::Position;
 
 #[test]
+fn unary_numeric_identities_preserve_nil_and_check_non_numbers() {
+    for source in ["(+ nil)", "(* nil)"] {
+        let doc = Document::check(source.into(), 1).unwrap();
+        assert!(doc.diagnostics(Mode::Standalone).is_empty());
+        assert_eq!(
+            doc.hover(Position {
+                line: 0,
+                character: 0
+            })
+            .unwrap()
+            .contents
+            .value,
+            "Nil"
+        );
+    }
+    let doc = Document::check("(* \"text\")".into(), 1).unwrap();
+    assert_eq!(
+        doc.diagnostics(Mode::Standalone)[0].code,
+        "definite-type-error"
+    );
+}
+
+#[test]
 fn parallel_collection_errors_depend_on_source_context() {
     let local = Document::check("(let [xs []] (inc (first xs)))".into(), 1).unwrap();
     let literal = Document::check("(inc (first []))".into(), 1).unwrap();

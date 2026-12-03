@@ -29,14 +29,15 @@ private def genExpr : Nat → Gen CoreExpr
       .get a b c, .entry "n" a .emptyMap, .letE ⟨1, 2⟩ a b,
       .seq a b, .wrongArity "inc" 2, .collection collection a,
       .numeric numeric a b, .vectorCons a .emptyVector, .conj a b, .assoc a (.kw "n") c,
-      .assumeInputs [.int64] a] (by simp)
+      .assumeInputs [.int64] a, .numericIdentity false a, .numericIdentity true a] (by simp)
 
 instance : Arbitrary CoreExpr where
   arbitrary := genExpr 2
 
 instance : Shrinkable CoreExpr where
   shrink
-    | .at _ a | .inc a | .someQ a | .collection _ a | .assumeInputs _ a => [a]
+    | .at _ a | .inc a | .someQ a | .collection _ a | .assumeInputs _ a
+    | .numericIdentity _ a => [a]
     | .ifE a b c | .get a b c | .assoc a b c => [a, b, c]
     | .entry _ a b | .letE _ a b | .seq a b | .numeric _ a b | .vectorCons a b
     | .conj a b => [a, b]
@@ -99,3 +100,16 @@ theorem numericResult_examples :
 #assay conjTy using conjTy_examples
 #assay assocTy using assocTy_examples
 #assay numericResult using numericResult_examples
+
+theorem numericIdentityResult_examples :
+    numericIdentityResult false .never false = result (.accepted .never) ∧
+    numericIdentityResult false .nil false = result (.accepted .nil) ∧
+    numericIdentityResult true .int64 false = result (.accepted .int64) ∧
+    numericIdentityResult true .str true =
+      { result (.definiteTypeError "*" (some (.union .int64 .nil)) (some .str)) with
+        diagnostic := true, contextual := true } ∧
+    numericIdentityResult false (.union .str .nil) false =
+      { result (.possibleTypeError "+" (some (.union .int64 .nil))
+          (some (.union .str .nil)) (some (.union .int64 .nil))) with diagnostic := true } := by decide
+
+#assay numericIdentityResult using numericIdentityResult_examples

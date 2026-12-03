@@ -538,7 +538,11 @@ impl<'a> Resolver<'a> {
         match nodes {
             [] if matches!(name, "+" | "*") => identity,
             [] => arity(name, 0),
-            [arg] if arithmetic => number(op, identity, self.lower(*arg, env, depth)),
+            [arg] if name == "-" => number(op, identity, self.lower(*arg, env, depth)),
+            [arg] if arithmetic => Expr::NumericIdentity {
+                multiply: name == "*",
+                arg: Box::new(self.lower(*arg, env, depth)),
+            },
             [arg] => Expr::Seq {
                 first: Box::new(self.lower(*arg, env, depth)),
                 rest: Box::new(Expr::Bool { value: true }),

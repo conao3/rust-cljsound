@@ -100,6 +100,13 @@ def numericValue (op : NumericOp) (left right : Val) : Outcome :=
     | .eq => .ok (.bool (a == b))
   | _, _ => .error (.typeError op.name)
 
+def Val.isNumericIdentity : Val → Bool
+  | .nil | .int64 _ => true
+  | _ => false
+
+def numericIdentityValue (multiply : Bool) (value : Val) : Outcome :=
+  if value.isNumericIdentity then .ok value else .error (.typeError (if multiply then "*" else "+"))
+
 def conjValue (coll item : Val) : Outcome :=
   match coll with
   | .nil => .ok (.seq [item])
@@ -142,6 +149,7 @@ def run (env : VEnv) : CoreExpr → Outcome
   | .collection op arg => (run env arg).bind (collectionValue op)
   | .numeric op left right => (run env left).bind fun a =>
     (run env right).bind (numericValue op a)
+  | .numericIdentity multiply arg => (run env arg).bind (numericIdentityValue multiply)
   | .conj coll item => (run env coll).bind fun c => (run env item).bind (conjValue c)
   | .assoc map key value => (run env map).bind fun m =>
     (run env key).bind fun k => (run env value).bind (assocValue m k)
@@ -155,7 +163,7 @@ def run (env : VEnv) : CoreExpr → Outcome
     (run env key).bind fun k => (run env fallback).bind (getOutcome m k)
 
 def CoreExpr.cost : CoreExpr → Nat
-  | .at _ e | .someQ e | .inc e | .collection _ e => e.cost + 1
+  | .at _ e | .someQ e | .inc e | .collection _ e | .numericIdentity _ e => e.cost + 1
   | .entry _ l r | .vectorCons l r | .numeric _ l r | .conj l r | .seq l r | .letE _ l r =>
     max l.cost r.cost + 1
   | .get a b c | .ifE a b c | .assoc a b c => max a.cost (max b.cost c.cost) + 1

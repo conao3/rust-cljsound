@@ -61,7 +61,7 @@ def child (span : Span) (a : Inference) : Inference :=
            diagnostic := false }
 
 def contextArg : CoreExpr → Bool
-  | .at _ e | .seq _ e | .collection _ e => contextArg e
+  | .at _ e | .seq _ e | .collection _ e | .numericIdentity _ e => contextArg e
   | .vectorCons a b | .conj a b => contextArg a || contextArg b
   | .assoc m k v => contextArg m || contextArg k || contextArg v
   | .var _ | .get .. | .ifE .. | .letE .. => true
@@ -78,6 +78,19 @@ def numericResult (op : NumericOp) (a b : Ty) (contextual : Bool) : Inference :=
       diagnostic := true, contextual }
   | .mixed =>
     { result (.possibleTypeError op.name (some .int64) (some actual) (some op.resultTy)) with
+      diagnostic := true, contextual }
+
+def numericIdentityResult (multiply : Bool) (actual : Ty) (contextual : Bool) : Inference :=
+  let name := if multiply then "*" else "+"
+  let expected := join .int64 .nil
+  match numericIdentityCoverage actual with
+  | .empty => result (.accepted .never)
+  | .all => result (.accepted actual)
+  | .none =>
+    { result (.definiteTypeError name (some expected) (some actual)) with
+      diagnostic := true, contextual }
+  | .mixed =>
+    { result (.possibleTypeError name (some expected) (some actual) (some expected)) with
       diagnostic := true, contextual }
 
 def Finding.markContract (f : Finding) : Finding := { f with contract := true }
@@ -128,6 +141,8 @@ def infer (env : TEnv) : CoreExpr → Inference
     let checked := withType a fun l => withType b fun r =>
       numericResult op l r (contextArg left || contextArg right)
     { checked with findings := a.findings ++ b.findings }
+  | .numericIdentity multiply arg => withType (infer env arg) fun ty =>
+    numericIdentityResult multiply ty (contextArg arg)
   | .conj coll item =>
     let a := infer env coll
     let b := infer env item

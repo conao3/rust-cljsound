@@ -394,158 +394,158 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
     let mut x_118: Obj = rt::lean_box(0);
     let mut x_119: u8 = 0;
     let mut x_120: Obj = rt::lean_box(0);
-    let mut x_121: Obj = rt::lean_box(0);
+    let mut x_121: u8 = 0;
     let mut x_122: Obj = rt::lean_box(0);
     let mut x_123: Obj = rt::lean_box(0);
     let mut x_124: Obj = rt::lean_box(0);
     let mut x_125: Obj = rt::lean_box(0);
     let mut x_126: Obj = rt::lean_box(0);
     let mut x_127: Obj = rt::lean_box(0);
-    let mut x_128: u8 = 0;
-    let mut x_129: u8 = 0;
+    let mut x_128: Obj = rt::lean_box(0);
+    let mut x_129: Obj = rt::lean_box(0);
     let mut x_130: Obj = rt::lean_box(0);
     let mut x_131: Obj = rt::lean_box(0);
+    let mut x_132: Obj = rt::lean_box(0);
     let mut x_133: Obj = rt::lean_box(0);
     let mut x_134: u8 = 0;
-    let mut x_135: Obj = rt::lean_box(0);
+    let mut x_135: u8 = 0;
+    let mut x_136: Obj = rt::lean_box(0);
     let mut x_137: Obj = rt::lean_box(0);
-    let mut x_138: Obj = rt::lean_box(0);
-    let mut x_139: u8 = 0;
-    let mut x_140: Obj = rt::lean_box(0);
+    let mut x_139: Obj = rt::lean_box(0);
+    let mut x_140: u8 = 0;
     let mut x_141: Obj = rt::lean_box(0);
-    let mut x_142: Obj = rt::lean_box(0);
     let mut x_143: Obj = rt::lean_box(0);
     let mut x_144: Obj = rt::lean_box(0);
-    let mut x_145: Obj = rt::lean_box(0);
+    let mut x_145: u8 = 0;
     let mut x_146: Obj = rt::lean_box(0);
     let mut x_147: Obj = rt::lean_box(0);
     let mut x_148: Obj = rt::lean_box(0);
     let mut x_149: Obj = rt::lean_box(0);
-    let mut x_150: u8 = 0;
-    let mut x_151: u8 = 0;
+    let mut x_150: Obj = rt::lean_box(0);
+    let mut x_151: Obj = rt::lean_box(0);
     let mut x_152: Obj = rt::lean_box(0);
     let mut x_153: Obj = rt::lean_box(0);
     let mut x_154: Obj = rt::lean_box(0);
-    let mut x_156: Obj = rt::lean_box(0);
+    let mut x_155: Obj = rt::lean_box(0);
+    let mut x_156: u8 = 0;
     let mut x_157: u8 = 0;
     let mut x_158: Obj = rt::lean_box(0);
     let mut x_159: Obj = rt::lean_box(0);
-    let mut x_161: Obj = rt::lean_box(0);
+    let mut x_160: Obj = rt::lean_box(0);
     let mut x_162: Obj = rt::lean_box(0);
     let mut x_163: u8 = 0;
     let mut x_164: Obj = rt::lean_box(0);
     let mut x_165: Obj = rt::lean_box(0);
-    let mut x_166: Obj = rt::lean_box(0);
     let mut x_167: Obj = rt::lean_box(0);
     let mut x_168: Obj = rt::lean_box(0);
-    let mut x_169: Obj = rt::lean_box(0);
+    let mut x_169: u8 = 0;
     let mut x_170: Obj = rt::lean_box(0);
+    let mut x_171: Obj = rt::lean_box(0);
     let mut x_172: Obj = rt::lean_box(0);
     let mut x_173: Obj = rt::lean_box(0);
     let mut x_174: Obj = rt::lean_box(0);
-    let mut x_175: u8 = 0;
-    let mut x_176: u8 = 0;
-    let mut x_177: u8 = 0;
+    let mut x_175: Obj = rt::lean_box(0);
+    let mut x_176: Obj = rt::lean_box(0);
     let mut x_178: Obj = rt::lean_box(0);
     let mut x_179: Obj = rt::lean_box(0);
-    let mut x_181: Obj = rt::lean_box(0);
+    let mut x_180: Obj = rt::lean_box(0);
+    let mut x_181: u8 = 0;
     let mut x_182: u8 = 0;
-    let mut x_183: Obj = rt::lean_box(0);
+    let mut x_183: u8 = 0;
     let mut x_184: Obj = rt::lean_box(0);
-    let mut x_186: Obj = rt::lean_box(0);
+    let mut x_185: Obj = rt::lean_box(0);
     let mut x_187: Obj = rt::lean_box(0);
     let mut x_188: u8 = 0;
     let mut x_189: Obj = rt::lean_box(0);
-    let mut x_191: Obj = rt::lean_box(0);
+    let mut x_190: Obj = rt::lean_box(0);
     let mut x_192: Obj = rt::lean_box(0);
     let mut x_193: Obj = rt::lean_box(0);
-    let mut x_194: Obj = rt::lean_box(0);
+    let mut x_194: u8 = 0;
     let mut x_195: Obj = rt::lean_box(0);
-    let mut x_196: Obj = rt::lean_box(0);
     let mut x_197: Obj = rt::lean_box(0);
     let mut x_198: Obj = rt::lean_box(0);
     let mut x_199: Obj = rt::lean_box(0);
     let mut x_200: Obj = rt::lean_box(0);
     let mut x_201: Obj = rt::lean_box(0);
     let mut x_202: Obj = rt::lean_box(0);
-    let mut x_203: u8 = 0;
+    let mut x_203: Obj = rt::lean_box(0);
     let mut x_204: Obj = rt::lean_box(0);
     let mut x_205: Obj = rt::lean_box(0);
     let mut x_206: Obj = rt::lean_box(0);
     let mut x_207: Obj = rt::lean_box(0);
-    let mut x_209: Obj = rt::lean_box(0);
-    let mut x_210: u8 = 0;
+    let mut x_208: Obj = rt::lean_box(0);
+    let mut x_209: u8 = 0;
+    let mut x_210: Obj = rt::lean_box(0);
     let mut x_211: Obj = rt::lean_box(0);
+    let mut x_212: Obj = rt::lean_box(0);
     let mut x_213: Obj = rt::lean_box(0);
-    let mut x_214: Obj = rt::lean_box(0);
-    let mut x_215: u8 = 0;
-    let mut x_216: Obj = rt::lean_box(0);
+    let mut x_215: Obj = rt::lean_box(0);
+    let mut x_216: u8 = 0;
     let mut x_217: Obj = rt::lean_box(0);
-    let mut x_218: Obj = rt::lean_box(0);
     let mut x_219: Obj = rt::lean_box(0);
     let mut x_220: Obj = rt::lean_box(0);
-    let mut x_221: Obj = rt::lean_box(0);
+    let mut x_221: u8 = 0;
+    let mut x_222: Obj = rt::lean_box(0);
     let mut x_223: Obj = rt::lean_box(0);
     let mut x_224: Obj = rt::lean_box(0);
-    let mut x_225: u8 = 0;
-    let mut x_226: u8 = 0;
+    let mut x_225: Obj = rt::lean_box(0);
+    let mut x_226: Obj = rt::lean_box(0);
     let mut x_227: Obj = rt::lean_box(0);
-    let mut x_228: Obj = rt::lean_box(0);
+    let mut x_229: Obj = rt::lean_box(0);
     let mut x_230: Obj = rt::lean_box(0);
     let mut x_231: u8 = 0;
-    let mut x_232: Obj = rt::lean_box(0);
+    let mut x_232: u8 = 0;
+    let mut x_233: Obj = rt::lean_box(0);
     let mut x_234: Obj = rt::lean_box(0);
-    let mut x_235: Obj = rt::lean_box(0);
-    let mut x_236: u8 = 0;
-    let mut x_237: Obj = rt::lean_box(0);
+    let mut x_236: Obj = rt::lean_box(0);
+    let mut x_237: u8 = 0;
     let mut x_238: Obj = rt::lean_box(0);
-    let mut x_239: Obj = rt::lean_box(0);
     let mut x_240: Obj = rt::lean_box(0);
     let mut x_241: Obj = rt::lean_box(0);
-    let mut x_242: Obj = rt::lean_box(0);
+    let mut x_242: u8 = 0;
     let mut x_243: Obj = rt::lean_box(0);
     let mut x_244: Obj = rt::lean_box(0);
-    let mut x_245: u8 = 0;
+    let mut x_245: Obj = rt::lean_box(0);
     let mut x_246: Obj = rt::lean_box(0);
     let mut x_247: Obj = rt::lean_box(0);
-    let mut x_248: u8 = 0;
+    let mut x_248: Obj = rt::lean_box(0);
     let mut x_249: Obj = rt::lean_box(0);
     let mut x_250: Obj = rt::lean_box(0);
+    let mut x_251: u8 = 0;
     let mut x_252: Obj = rt::lean_box(0);
     let mut x_253: Obj = rt::lean_box(0);
-    let mut x_254: Obj = rt::lean_box(0);
+    let mut x_254: u8 = 0;
     let mut x_255: Obj = rt::lean_box(0);
     let mut x_256: Obj = rt::lean_box(0);
-    let mut x_257: Obj = rt::lean_box(0);
+    let mut x_258: Obj = rt::lean_box(0);
     let mut x_259: Obj = rt::lean_box(0);
-    let mut x_260: u8 = 0;
+    let mut x_260: Obj = rt::lean_box(0);
     let mut x_261: Obj = rt::lean_box(0);
     let mut x_262: Obj = rt::lean_box(0);
-    let mut x_264: Obj = rt::lean_box(0);
+    let mut x_263: Obj = rt::lean_box(0);
     let mut x_265: Obj = rt::lean_box(0);
     let mut x_266: u8 = 0;
     let mut x_267: Obj = rt::lean_box(0);
-    let mut x_269: Obj = rt::lean_box(0);
+    let mut x_268: Obj = rt::lean_box(0);
     let mut x_270: Obj = rt::lean_box(0);
-    let mut x_272: Obj = rt::lean_box(0);
+    let mut x_271: Obj = rt::lean_box(0);
+    let mut x_272: u8 = 0;
     let mut x_273: Obj = rt::lean_box(0);
-    let mut x_274: Obj = rt::lean_box(0);
     let mut x_275: Obj = rt::lean_box(0);
     let mut x_276: Obj = rt::lean_box(0);
-    let mut x_277: Obj = rt::lean_box(0);
     let mut x_278: Obj = rt::lean_box(0);
+    let mut x_279: Obj = rt::lean_box(0);
     let mut x_280: Obj = rt::lean_box(0);
-    let mut x_281: u8 = 0;
+    let mut x_281: Obj = rt::lean_box(0);
     let mut x_282: Obj = rt::lean_box(0);
+    let mut x_283: Obj = rt::lean_box(0);
     let mut x_284: Obj = rt::lean_box(0);
-    let mut x_285: Obj = rt::lean_box(0);
-    let mut x_286: u8 = 0;
-    let mut x_287: Obj = rt::lean_box(0);
+    let mut x_286: Obj = rt::lean_box(0);
+    let mut x_287: u8 = 0;
     let mut x_288: Obj = rt::lean_box(0);
-    let mut x_289: Obj = rt::lean_box(0);
     let mut x_290: Obj = rt::lean_box(0);
     let mut x_291: Obj = rt::lean_box(0);
-    let mut x_292: Obj = rt::lean_box(0);
+    let mut x_292: u8 = 0;
     let mut x_293: Obj = rt::lean_box(0);
     let mut x_294: Obj = rt::lean_box(0);
     let mut x_295: Obj = rt::lean_box(0);
@@ -561,19 +561,25 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
     let mut x_305: Obj = rt::lean_box(0);
     let mut x_306: Obj = rt::lean_box(0);
     let mut x_307: Obj = rt::lean_box(0);
-    let mut x_308: u8 = 0;
-    let mut x_309: u8 = 0;
+    let mut x_308: Obj = rt::lean_box(0);
+    let mut x_309: Obj = rt::lean_box(0);
     let mut x_310: Obj = rt::lean_box(0);
     let mut x_311: Obj = rt::lean_box(0);
     let mut x_312: Obj = rt::lean_box(0);
-    let mut x_314: Obj = rt::lean_box(0);
+    let mut x_313: Obj = rt::lean_box(0);
+    let mut x_314: u8 = 0;
     let mut x_315: u8 = 0;
     let mut x_316: Obj = rt::lean_box(0);
     let mut x_317: Obj = rt::lean_box(0);
-    let mut x_319: Obj = rt::lean_box(0);
+    let mut x_318: Obj = rt::lean_box(0);
     let mut x_320: Obj = rt::lean_box(0);
     let mut x_321: u8 = 0;
     let mut x_322: Obj = rt::lean_box(0);
+    let mut x_323: Obj = rt::lean_box(0);
+    let mut x_325: Obj = rt::lean_box(0);
+    let mut x_326: Obj = rt::lean_box(0);
+    let mut x_327: u8 = 0;
+    let mut x_328: Obj = rt::lean_box(0);
     let mut __blk: u32 = 0;
     'body: loop {
         match __blk {
@@ -674,7 +680,7 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 4 => {
                     rt::lean_dec_ref(x_2);
                     rt::lean_dec(x_1);
-                    x_40 = l_Cljsound_infer___lam__12___closed__1();
+                    x_40 = l_Cljsound_infer___lam__13___closed__1();
                     return x_40;
                 }
                 5 => {
@@ -943,208 +949,226 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                     }
                 }
                 15 => {
-                    x_121 = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc(x_121);
-                    x_122 = rt::lean_ctor_get(x_2, 1);
-                    rt::lean_inc(x_122);
+                    x_121 =
+                        rt::lean_ctor_get_uint8(x_2, 1 * core::mem::size_of::<usize>() as u32 + 0);
+                    x_122 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc_n(x_122, 2);
                     rt::lean_dec_ref(x_2);
-                    rt::lean_inc(x_1);
-                    x_123 = l_Cljsound_infer(x_1, x_121);
-                    x_124 = l_Cljsound_infer(x_1, x_122);
-                    rt::lean_inc_ref(x_124);
-                    x_125 = rt::lean_alloc_closure(l_Cljsound_infer___lam__8 as *const (), 2, 1);
-                    rt::lean_closure_set(x_125, 0, x_124);
-                    rt::lean_inc_ref(x_123);
-                    x_126 = l_Cljsound_withType(x_123, x_125);
-                    x_127 = rt::lean_ctor_get(x_126, 0);
-                    rt::lean_inc_ref(x_127);
-                    x_128 = rt::lean_ctor_get_uint8(
-                        x_126,
-                        2 * core::mem::size_of::<usize>() as u32 + 0,
+                    x_123 = rt::lean_box(x_121 as usize);
+                    x_124 = rt::lean_alloc_closure(
+                        l_Cljsound_infer___lam__7___boxed as *const (),
+                        3,
+                        2,
                     );
-                    x_129 = rt::lean_ctor_get_uint8(
-                        x_126,
-                        2 * core::mem::size_of::<usize>() as u32 + 1,
-                    );
-                    rt::lean_dec_ref(x_126);
-                    x_130 = rt::lean_ctor_get(x_123, 1);
-                    rt::lean_inc(x_130);
-                    rt::lean_dec_ref(x_123);
-                    x_131 = rt::lean_ctor_get(x_124, 1);
-                    x_139 = (!rt::lean_is_exclusive(x_124)) as u8;
-                    match x_139 as u32 {
-                        0 => {
-                            x_140 = rt::lean_ctor_get(x_124, 0);
-                            rt::lean_dec(x_140);
-                            {
-                                let t_0 = x_124;
-                                let t_1 = x_139;
-                                x_133 = t_0;
-                                x_134 = t_1;
-                            }
-                            __blk = 14;
-                            continue 'body;
-                        }
-                        1 => {
-                            rt::lean_inc(x_131);
-                            rt::lean_dec(x_124);
-                            {
-                                let t_0 = rt::lean_box(0);
-                                let t_1 = x_139;
-                                x_133 = t_0;
-                                x_134 = t_1;
-                            }
-                            __blk = 14;
-                            continue 'body;
-                        }
-                        _ => rt::lean_internal_panic_unreachable(),
-                    }
+                    rt::lean_closure_set(x_124, 0, x_122);
+                    rt::lean_closure_set(x_124, 1, x_123);
+                    x_125 = l_Cljsound_infer(x_1, x_122);
+                    x_126 = l_Cljsound_withType(x_125, x_124);
+                    return x_126;
                 }
                 16 => {
-                    x_141 = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc(x_141);
-                    x_142 = rt::lean_ctor_get(x_2, 1);
-                    rt::lean_inc(x_142);
-                    x_143 = rt::lean_ctor_get(x_2, 2);
-                    rt::lean_inc(x_143);
+                    x_127 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc(x_127);
+                    x_128 = rt::lean_ctor_get(x_2, 1);
+                    rt::lean_inc(x_128);
                     rt::lean_dec_ref(x_2);
-                    rt::lean_inc_n(x_1, 2);
-                    x_144 = l_Cljsound_infer(x_1, x_141);
-                    x_145 = l_Cljsound_infer(x_1, x_142);
-                    x_146 = l_Cljsound_infer(x_1, x_143);
-                    rt::lean_inc_ref(x_145);
-                    rt::lean_inc_ref(x_146);
-                    x_147 = rt::lean_alloc_closure(l_Cljsound_infer___lam__11 as *const (), 3, 2);
-                    rt::lean_closure_set(x_147, 0, x_146);
-                    rt::lean_closure_set(x_147, 1, x_145);
-                    rt::lean_inc_ref(x_144);
-                    x_148 = l_Cljsound_withType(x_144, x_147);
-                    x_149 = rt::lean_ctor_get(x_148, 0);
-                    rt::lean_inc_ref(x_149);
-                    x_150 = rt::lean_ctor_get_uint8(
-                        x_148,
+                    rt::lean_inc(x_1);
+                    x_129 = l_Cljsound_infer(x_1, x_127);
+                    x_130 = l_Cljsound_infer(x_1, x_128);
+                    rt::lean_inc_ref(x_130);
+                    x_131 = rt::lean_alloc_closure(l_Cljsound_infer___lam__9 as *const (), 2, 1);
+                    rt::lean_closure_set(x_131, 0, x_130);
+                    rt::lean_inc_ref(x_129);
+                    x_132 = l_Cljsound_withType(x_129, x_131);
+                    x_133 = rt::lean_ctor_get(x_132, 0);
+                    rt::lean_inc_ref(x_133);
+                    x_134 = rt::lean_ctor_get_uint8(
+                        x_132,
                         2 * core::mem::size_of::<usize>() as u32 + 0,
                     );
-                    x_151 = rt::lean_ctor_get_uint8(
-                        x_148,
+                    x_135 = rt::lean_ctor_get_uint8(
+                        x_132,
                         2 * core::mem::size_of::<usize>() as u32 + 1,
                     );
-                    rt::lean_dec_ref(x_148);
-                    x_152 = rt::lean_ctor_get(x_144, 1);
-                    rt::lean_inc(x_152);
-                    rt::lean_dec_ref(x_144);
-                    x_153 = rt::lean_ctor_get(x_145, 1);
-                    rt::lean_inc(x_153);
-                    rt::lean_dec_ref(x_145);
-                    x_154 = rt::lean_ctor_get(x_146, 1);
-                    x_163 = (!rt::lean_is_exclusive(x_146)) as u8;
-                    match x_163 as u32 {
+                    rt::lean_dec_ref(x_132);
+                    x_136 = rt::lean_ctor_get(x_129, 1);
+                    rt::lean_inc(x_136);
+                    rt::lean_dec_ref(x_129);
+                    x_137 = rt::lean_ctor_get(x_130, 1);
+                    x_145 = (!rt::lean_is_exclusive(x_130)) as u8;
+                    match x_145 as u32 {
                         0 => {
-                            x_164 = rt::lean_ctor_get(x_146, 0);
-                            rt::lean_dec(x_164);
+                            x_146 = rt::lean_ctor_get(x_130, 0);
+                            rt::lean_dec(x_146);
                             {
-                                let t_0 = x_146;
-                                let t_1 = x_163;
-                                x_156 = t_0;
-                                x_157 = t_1;
+                                let t_0 = x_130;
+                                let t_1 = x_145;
+                                x_139 = t_0;
+                                x_140 = t_1;
                             }
-                            __blk = 16;
+                            __blk = 14;
                             continue 'body;
                         }
                         1 => {
-                            rt::lean_inc(x_154);
-                            rt::lean_dec(x_146);
+                            rt::lean_inc(x_137);
+                            rt::lean_dec(x_130);
                             {
                                 let t_0 = rt::lean_box(0);
-                                let t_1 = x_163;
-                                x_156 = t_0;
-                                x_157 = t_1;
+                                let t_1 = x_145;
+                                x_139 = t_0;
+                                x_140 = t_1;
                             }
-                            __blk = 16;
+                            __blk = 14;
                             continue 'body;
                         }
                         _ => rt::lean_internal_panic_unreachable(),
                     }
                 }
                 17 => {
-                    x_165 = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc_ref(x_165);
-                    x_166 = rt::lean_ctor_get(x_2, 1);
-                    rt::lean_inc(x_166);
-                    x_167 = rt::lean_ctor_get(x_2, 2);
-                    rt::lean_inc(x_167);
+                    x_147 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc(x_147);
+                    x_148 = rt::lean_ctor_get(x_2, 1);
+                    rt::lean_inc(x_148);
+                    x_149 = rt::lean_ctor_get(x_2, 2);
+                    rt::lean_inc(x_149);
+                    rt::lean_dec_ref(x_2);
+                    rt::lean_inc_n(x_1, 2);
+                    x_150 = l_Cljsound_infer(x_1, x_147);
+                    x_151 = l_Cljsound_infer(x_1, x_148);
+                    x_152 = l_Cljsound_infer(x_1, x_149);
+                    rt::lean_inc_ref(x_151);
+                    rt::lean_inc_ref(x_152);
+                    x_153 = rt::lean_alloc_closure(l_Cljsound_infer___lam__12 as *const (), 3, 2);
+                    rt::lean_closure_set(x_153, 0, x_152);
+                    rt::lean_closure_set(x_153, 1, x_151);
+                    rt::lean_inc_ref(x_150);
+                    x_154 = l_Cljsound_withType(x_150, x_153);
+                    x_155 = rt::lean_ctor_get(x_154, 0);
+                    rt::lean_inc_ref(x_155);
+                    x_156 = rt::lean_ctor_get_uint8(
+                        x_154,
+                        2 * core::mem::size_of::<usize>() as u32 + 0,
+                    );
+                    x_157 = rt::lean_ctor_get_uint8(
+                        x_154,
+                        2 * core::mem::size_of::<usize>() as u32 + 1,
+                    );
+                    rt::lean_dec_ref(x_154);
+                    x_158 = rt::lean_ctor_get(x_150, 1);
+                    rt::lean_inc(x_158);
+                    rt::lean_dec_ref(x_150);
+                    x_159 = rt::lean_ctor_get(x_151, 1);
+                    rt::lean_inc(x_159);
+                    rt::lean_dec_ref(x_151);
+                    x_160 = rt::lean_ctor_get(x_152, 1);
+                    x_169 = (!rt::lean_is_exclusive(x_152)) as u8;
+                    match x_169 as u32 {
+                        0 => {
+                            x_170 = rt::lean_ctor_get(x_152, 0);
+                            rt::lean_dec(x_170);
+                            {
+                                let t_0 = x_152;
+                                let t_1 = x_169;
+                                x_162 = t_0;
+                                x_163 = t_1;
+                            }
+                            __blk = 16;
+                            continue 'body;
+                        }
+                        1 => {
+                            rt::lean_inc(x_160);
+                            rt::lean_dec(x_152);
+                            {
+                                let t_0 = rt::lean_box(0);
+                                let t_1 = x_169;
+                                x_162 = t_0;
+                                x_163 = t_1;
+                            }
+                            __blk = 16;
+                            continue 'body;
+                        }
+                        _ => rt::lean_internal_panic_unreachable(),
+                    }
+                }
+                18 => {
+                    x_171 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc_ref(x_171);
+                    x_172 = rt::lean_ctor_get(x_2, 1);
+                    rt::lean_inc(x_172);
+                    x_173 = rt::lean_ctor_get(x_2, 2);
+                    rt::lean_inc(x_173);
                     rt::lean_dec_ref(x_2);
                     rt::lean_inc(x_1);
-                    x_168 = l_Cljsound_infer(x_1, x_166);
-                    x_169 = rt::lean_ctor_get(x_168, 0);
-                    rt::lean_inc_ref(x_169);
-                    x_170 = rt::lean_ctor_get(x_168, 1);
-                    rt::lean_inc(x_170);
-                    rt::lean_dec_ref(x_168);
-                    match rt::lean_obj_tag(x_169) {
+                    x_174 = l_Cljsound_infer(x_1, x_172);
+                    x_175 = rt::lean_ctor_get(x_174, 0);
+                    rt::lean_inc_ref(x_175);
+                    x_176 = rt::lean_ctor_get(x_174, 1);
+                    rt::lean_inc(x_176);
+                    rt::lean_dec_ref(x_174);
+                    match rt::lean_obj_tag(x_175) {
                         0 => {
-                            x_196 = rt::lean_ctor_get(x_169, 0);
-                            rt::lean_inc(x_196);
-                            x_197 = rt::lean_alloc_ctor(
+                            x_202 = rt::lean_ctor_get(x_175, 0);
+                            rt::lean_inc(x_202);
+                            x_203 = rt::lean_alloc_ctor(
                                 1,
                                 1,
                                 0 * core::mem::size_of::<usize>() as u32 + 0,
                             );
-                            rt::lean_ctor_set(x_197, 0, x_196);
+                            rt::lean_ctor_set(x_203, 0, x_202);
                             {
-                                let t_0 = x_197;
-                                x_191 = t_0;
+                                let t_0 = x_203;
+                                x_197 = t_0;
                             }
                             __blk = 21;
                             continue 'body;
                         }
                         _ => {
-                            x_198 = rt::lean_box(0);
+                            x_204 = rt::lean_box(0);
                             {
-                                let t_0 = x_198;
-                                x_191 = t_0;
+                                let t_0 = x_204;
+                                x_197 = t_0;
                             }
                             __blk = 21;
                             continue 'body;
                         }
                     }
                 }
-                18 => {
+                19 => {
                     rt::lean_dec(x_1);
-                    x_199 = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc(x_199);
-                    x_200 = rt::lean_ctor_get(x_2, 1);
-                    rt::lean_inc(x_200);
+                    x_205 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc(x_205);
+                    x_206 = rt::lean_ctor_get(x_2, 1);
+                    rt::lean_inc(x_206);
                     rt::lean_dec_ref(x_2);
-                    x_201 = l_Cljsound_infer___closed__16();
-                    x_202 = rt::lean_ctor_get(x_201, 0);
-                    x_203 = 0u8;
-                    x_204 = rt::lean_box(0);
-                    x_205 = l_List_mapTR_loop___at___00Cljsound_infer_spec__0(x_199, x_204);
-                    x_206 = l_Cljsound_infer(x_205, x_200);
-                    x_207 = rt::lean_ctor_get(x_206, 1);
-                    x_215 = (!rt::lean_is_exclusive(x_206)) as u8;
-                    match x_215 as u32 {
+                    x_207 = l_Cljsound_infer___closed__16();
+                    x_208 = rt::lean_ctor_get(x_207, 0);
+                    x_209 = 0u8;
+                    x_210 = rt::lean_box(0);
+                    x_211 = l_List_mapTR_loop___at___00Cljsound_infer_spec__0(x_205, x_210);
+                    x_212 = l_Cljsound_infer(x_211, x_206);
+                    x_213 = rt::lean_ctor_get(x_212, 1);
+                    x_221 = (!rt::lean_is_exclusive(x_212)) as u8;
+                    match x_221 as u32 {
                         0 => {
-                            x_216 = rt::lean_ctor_get(x_206, 0);
-                            rt::lean_dec(x_216);
+                            x_222 = rt::lean_ctor_get(x_212, 0);
+                            rt::lean_dec(x_222);
                             {
-                                let t_0 = x_206;
-                                let t_1 = x_215;
-                                x_209 = t_0;
-                                x_210 = t_1;
+                                let t_0 = x_212;
+                                let t_1 = x_221;
+                                x_215 = t_0;
+                                x_216 = t_1;
                             }
                             __blk = 22;
                             continue 'body;
                         }
                         1 => {
-                            rt::lean_inc(x_207);
-                            rt::lean_dec(x_206);
+                            rt::lean_inc(x_213);
+                            rt::lean_dec(x_212);
                             {
                                 let t_0 = rt::lean_box(0);
-                                let t_1 = x_215;
-                                x_209 = t_0;
-                                x_210 = t_1;
+                                let t_1 = x_221;
+                                x_215 = t_0;
+                                x_216 = t_1;
                             }
                             __blk = 22;
                             continue 'body;
@@ -1152,95 +1176,95 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                         _ => rt::lean_internal_panic_unreachable(),
                     }
                 }
-                19 => {
-                    x_217 = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc(x_217);
-                    x_218 = rt::lean_ctor_get(x_2, 1);
-                    rt::lean_inc(x_218);
+                20 => {
+                    x_223 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc(x_223);
+                    x_224 = rt::lean_ctor_get(x_2, 1);
+                    rt::lean_inc(x_224);
                     rt::lean_dec_ref(x_2);
                     rt::lean_inc(x_1);
-                    x_219 = l_Cljsound_infer(x_1, x_217);
-                    x_220 = rt::lean_ctor_get(x_219, 0);
-                    rt::lean_inc_ref(x_220);
-                    x_221 = l_Cljsound_infer(x_1, x_218);
-                    match rt::lean_obj_tag(x_220) {
+                    x_225 = l_Cljsound_infer(x_1, x_223);
+                    x_226 = rt::lean_ctor_get(x_225, 0);
+                    rt::lean_inc_ref(x_226);
+                    x_227 = l_Cljsound_infer(x_1, x_224);
+                    match rt::lean_obj_tag(x_226) {
                         0 => {
-                            rt::lean_dec_ref(x_220);
-                            rt::lean_inc_ref(x_221);
+                            rt::lean_dec_ref(x_226);
+                            rt::lean_inc_ref(x_227);
                             {
-                                let t_0 = x_221;
-                                x_223 = t_0;
+                                let t_0 = x_227;
+                                x_229 = t_0;
                             }
                             __blk = 24;
                             continue 'body;
                         }
                         _ => {
-                            x_238 = l_Cljsound_blocked(x_220);
-                            rt::lean_dec_ref(x_220);
-                            x_239 = l_Cljsound_result(x_238);
+                            x_244 = l_Cljsound_blocked(x_226);
+                            rt::lean_dec_ref(x_226);
+                            x_245 = l_Cljsound_result(x_244);
                             {
-                                let t_0 = x_239;
-                                x_223 = t_0;
+                                let t_0 = x_245;
+                                x_229 = t_0;
                             }
                             __blk = 24;
                             continue 'body;
                         }
                     }
                 }
-                20 => {
-                    x_240 = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc_n(x_240, 2);
-                    x_241 = rt::lean_ctor_get(x_2, 1);
-                    rt::lean_inc(x_241);
-                    x_242 = rt::lean_ctor_get(x_2, 2);
-                    rt::lean_inc(x_242);
+                21 => {
+                    x_246 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc_n(x_246, 2);
+                    x_247 = rt::lean_ctor_get(x_2, 1);
+                    rt::lean_inc(x_247);
+                    x_248 = rt::lean_ctor_get(x_2, 2);
+                    rt::lean_inc(x_248);
                     rt::lean_dec_ref(x_2);
                     rt::lean_inc_n(x_1, 2);
-                    x_243 = l_Cljsound_infer(x_1, x_240);
-                    x_244 = rt::lean_ctor_get(x_243, 0);
-                    rt::lean_inc_ref(x_244);
-                    x_245 = 1u8;
-                    x_246 = l_Cljsound_refineEnv(x_1, x_240, x_245);
-                    x_247 = l_Cljsound_infer(x_246, x_241);
-                    x_248 = 0u8;
-                    x_249 = l_Cljsound_refineEnv(x_1, x_240, x_248);
-                    rt::lean_dec(x_240);
-                    x_250 = l_Cljsound_infer(x_249, x_242);
-                    match rt::lean_obj_tag(x_244) {
+                    x_249 = l_Cljsound_infer(x_1, x_246);
+                    x_250 = rt::lean_ctor_get(x_249, 0);
+                    rt::lean_inc_ref(x_250);
+                    x_251 = 1u8;
+                    x_252 = l_Cljsound_refineEnv(x_1, x_246, x_251);
+                    x_253 = l_Cljsound_infer(x_252, x_247);
+                    x_254 = 0u8;
+                    x_255 = l_Cljsound_refineEnv(x_1, x_246, x_254);
+                    rt::lean_dec(x_246);
+                    x_256 = l_Cljsound_infer(x_255, x_248);
+                    match rt::lean_obj_tag(x_250) {
                         0 => {
-                            rt::lean_dec_ref(x_244);
-                            x_275 = rt::lean_ctor_get(x_247, 0);
-                            rt::lean_inc_ref(x_275);
-                            match rt::lean_obj_tag(x_275) {
+                            rt::lean_dec_ref(x_250);
+                            x_281 = rt::lean_ctor_get(x_253, 0);
+                            rt::lean_inc_ref(x_281);
+                            match rt::lean_obj_tag(x_281) {
                                 0 => {
-                                    x_276 = rt::lean_ctor_get(x_250, 0);
-                                    rt::lean_inc_ref(x_276);
-                                    match rt::lean_obj_tag(x_276) {
+                                    x_282 = rt::lean_ctor_get(x_256, 0);
+                                    rt::lean_inc_ref(x_282);
+                                    match rt::lean_obj_tag(x_282) {
                                         0 => {
-                                            x_277 = rt::lean_ctor_get(x_275, 0);
-                                            rt::lean_inc(x_277);
-                                            rt::lean_dec_ref(x_275);
-                                            x_278 = rt::lean_ctor_get(x_276, 0);
-                                            x_286 = (!rt::lean_is_exclusive(x_276)) as u8;
-                                            match x_286 as u32 {
+                                            x_283 = rt::lean_ctor_get(x_281, 0);
+                                            rt::lean_inc(x_283);
+                                            rt::lean_dec_ref(x_281);
+                                            x_284 = rt::lean_ctor_get(x_282, 0);
+                                            x_292 = (!rt::lean_is_exclusive(x_282)) as u8;
+                                            match x_292 as u32 {
                                                 0 => {
                                                     {
-                                                        let t_0 = x_276;
-                                                        let t_1 = x_286;
-                                                        x_280 = t_0;
-                                                        x_281 = t_1;
+                                                        let t_0 = x_282;
+                                                        let t_1 = x_292;
+                                                        x_286 = t_0;
+                                                        x_287 = t_1;
                                                     }
                                                     __blk = 32;
                                                     continue 'body;
                                                 }
                                                 1 => {
-                                                    rt::lean_inc(x_278);
-                                                    rt::lean_dec(x_276);
+                                                    rt::lean_inc(x_284);
+                                                    rt::lean_dec(x_282);
                                                     {
                                                         let t_0 = rt::lean_box(0);
-                                                        let t_1 = x_286;
-                                                        x_280 = t_0;
-                                                        x_281 = t_1;
+                                                        let t_1 = x_292;
+                                                        x_286 = t_0;
+                                                        x_287 = t_1;
                                                     }
                                                     __blk = 32;
                                                     continue 'body;
@@ -1249,10 +1273,10 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                                             }
                                         }
                                         _ => {
-                                            rt::lean_dec_ref(x_275);
+                                            rt::lean_dec_ref(x_281);
                                             {
-                                                let t_0 = x_276;
-                                                x_269 = t_0;
+                                                let t_0 = x_282;
+                                                x_275 = t_0;
                                             }
                                             __blk = 30;
                                             continue 'body;
@@ -1260,41 +1284,41 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                                     }
                                 }
                                 _ => {
-                                    x_287 = rt::lean_ctor_get(x_250, 0);
-                                    rt::lean_inc_ref(x_287);
+                                    x_293 = rt::lean_ctor_get(x_256, 0);
+                                    rt::lean_inc_ref(x_293);
                                     {
-                                        let t_0 = x_275;
-                                        let t_1 = x_287;
-                                        x_272 = t_0;
-                                        x_273 = t_1;
+                                        let t_0 = x_281;
+                                        let t_1 = x_293;
+                                        x_278 = t_0;
+                                        x_279 = t_1;
                                     }
                                     __blk = 31;
                                     continue 'body;
                                 }
                             }
                         }
-                        _ => match rt::lean_obj_tag(x_244) {
+                        _ => match rt::lean_obj_tag(x_250) {
                             0 => {
-                                rt::lean_dec_ref(x_244);
-                                x_288 = rt::lean_ctor_get(x_247, 0);
-                                rt::lean_inc_ref(x_288);
-                                x_289 = rt::lean_ctor_get(x_250, 0);
-                                rt::lean_inc_ref(x_289);
+                                rt::lean_dec_ref(x_250);
+                                x_294 = rt::lean_ctor_get(x_253, 0);
+                                rt::lean_inc_ref(x_294);
+                                x_295 = rt::lean_ctor_get(x_256, 0);
+                                rt::lean_inc_ref(x_295);
                                 {
-                                    let t_0 = x_288;
-                                    let t_1 = x_289;
-                                    x_272 = t_0;
-                                    x_273 = t_1;
+                                    let t_0 = x_294;
+                                    let t_1 = x_295;
+                                    x_278 = t_0;
+                                    x_279 = t_1;
                                 }
                                 __blk = 31;
                                 continue 'body;
                             }
                             _ => {
-                                x_290 = l_Cljsound_blocked(x_244);
-                                rt::lean_dec_ref(x_244);
+                                x_296 = l_Cljsound_blocked(x_250);
+                                rt::lean_dec_ref(x_250);
                                 {
-                                    let t_0 = x_290;
-                                    x_252 = t_0;
+                                    let t_0 = x_296;
+                                    x_258 = t_0;
                                 }
                                 __blk = 27;
                                 continue 'body;
@@ -1302,88 +1326,88 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                         },
                     }
                 }
-                21 => {
-                    x_291 = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc(x_291);
-                    rt::lean_dec_ref(x_2);
-                    x_292 = l_Cljsound_infer___closed__17();
-                    x_293 = l_Cljsound_infer(x_1, x_291);
-                    x_294 = l_Cljsound_withType(x_293, x_292);
-                    return x_294;
-                }
                 22 => {
-                    x_295 = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc_n(x_295, 2);
+                    x_297 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc(x_297);
                     rt::lean_dec_ref(x_2);
-                    x_296 = rt::lean_alloc_closure(
-                        l_Cljsound_infer___lam__13___boxed as *const (),
+                    x_298 = l_Cljsound_infer___closed__17();
+                    x_299 = l_Cljsound_infer(x_1, x_297);
+                    x_300 = l_Cljsound_withType(x_299, x_298);
+                    return x_300;
+                }
+                23 => {
+                    x_301 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc_n(x_301, 2);
+                    rt::lean_dec_ref(x_2);
+                    x_302 = rt::lean_alloc_closure(
+                        l_Cljsound_infer___lam__14___boxed as *const (),
                         2,
                         1,
                     );
-                    rt::lean_closure_set(x_296, 0, x_295);
-                    x_297 = l_Cljsound_infer(x_1, x_295);
-                    x_298 = l_Cljsound_withType(x_297, x_296);
-                    return x_298;
+                    rt::lean_closure_set(x_302, 0, x_301);
+                    x_303 = l_Cljsound_infer(x_1, x_301);
+                    x_304 = l_Cljsound_withType(x_303, x_302);
+                    return x_304;
                 }
-                23 => {
-                    x_299 = rt::lean_ctor_get(x_2, 0);
-                    rt::lean_inc(x_299);
-                    x_300 = rt::lean_ctor_get(x_2, 1);
-                    rt::lean_inc(x_300);
-                    x_301 = rt::lean_ctor_get(x_2, 2);
-                    rt::lean_inc(x_301);
+                24 => {
+                    x_305 = rt::lean_ctor_get(x_2, 0);
+                    rt::lean_inc(x_305);
+                    x_306 = rt::lean_ctor_get(x_2, 1);
+                    rt::lean_inc(x_306);
+                    x_307 = rt::lean_ctor_get(x_2, 2);
+                    rt::lean_inc(x_307);
                     rt::lean_dec_ref(x_2);
                     rt::lean_inc_n(x_1, 2);
-                    x_302 = l_Cljsound_infer(x_1, x_299);
-                    x_303 = l_Cljsound_infer(x_1, x_300);
-                    x_304 = l_Cljsound_infer(x_1, x_301);
-                    rt::lean_inc_ref(x_303);
-                    rt::lean_inc_ref(x_304);
-                    x_305 = rt::lean_alloc_closure(l_Cljsound_infer___lam__16 as *const (), 3, 2);
-                    rt::lean_closure_set(x_305, 0, x_304);
-                    rt::lean_closure_set(x_305, 1, x_303);
-                    rt::lean_inc_ref(x_302);
-                    x_306 = l_Cljsound_withType(x_302, x_305);
-                    x_307 = rt::lean_ctor_get(x_306, 0);
-                    rt::lean_inc_ref(x_307);
-                    x_308 = rt::lean_ctor_get_uint8(
-                        x_306,
+                    x_308 = l_Cljsound_infer(x_1, x_305);
+                    x_309 = l_Cljsound_infer(x_1, x_306);
+                    x_310 = l_Cljsound_infer(x_1, x_307);
+                    rt::lean_inc_ref(x_309);
+                    rt::lean_inc_ref(x_310);
+                    x_311 = rt::lean_alloc_closure(l_Cljsound_infer___lam__17 as *const (), 3, 2);
+                    rt::lean_closure_set(x_311, 0, x_310);
+                    rt::lean_closure_set(x_311, 1, x_309);
+                    rt::lean_inc_ref(x_308);
+                    x_312 = l_Cljsound_withType(x_308, x_311);
+                    x_313 = rt::lean_ctor_get(x_312, 0);
+                    rt::lean_inc_ref(x_313);
+                    x_314 = rt::lean_ctor_get_uint8(
+                        x_312,
                         2 * core::mem::size_of::<usize>() as u32 + 0,
                     );
-                    x_309 = rt::lean_ctor_get_uint8(
-                        x_306,
+                    x_315 = rt::lean_ctor_get_uint8(
+                        x_312,
                         2 * core::mem::size_of::<usize>() as u32 + 1,
                     );
-                    rt::lean_dec_ref(x_306);
-                    x_310 = rt::lean_ctor_get(x_302, 1);
-                    rt::lean_inc(x_310);
-                    rt::lean_dec_ref(x_302);
-                    x_311 = rt::lean_ctor_get(x_303, 1);
-                    rt::lean_inc(x_311);
-                    rt::lean_dec_ref(x_303);
-                    x_312 = rt::lean_ctor_get(x_304, 1);
-                    x_321 = (!rt::lean_is_exclusive(x_304)) as u8;
-                    match x_321 as u32 {
+                    rt::lean_dec_ref(x_312);
+                    x_316 = rt::lean_ctor_get(x_308, 1);
+                    rt::lean_inc(x_316);
+                    rt::lean_dec_ref(x_308);
+                    x_317 = rt::lean_ctor_get(x_309, 1);
+                    rt::lean_inc(x_317);
+                    rt::lean_dec_ref(x_309);
+                    x_318 = rt::lean_ctor_get(x_310, 1);
+                    x_327 = (!rt::lean_is_exclusive(x_310)) as u8;
+                    match x_327 as u32 {
                         0 => {
-                            x_322 = rt::lean_ctor_get(x_304, 0);
-                            rt::lean_dec(x_322);
+                            x_328 = rt::lean_ctor_get(x_310, 0);
+                            rt::lean_dec(x_328);
                             {
-                                let t_0 = x_304;
-                                let t_1 = x_321;
-                                x_314 = t_0;
-                                x_315 = t_1;
+                                let t_0 = x_310;
+                                let t_1 = x_327;
+                                x_320 = t_0;
+                                x_321 = t_1;
                             }
                             __blk = 34;
                             continue 'body;
                         }
                         1 => {
-                            rt::lean_inc(x_312);
-                            rt::lean_dec(x_304);
+                            rt::lean_inc(x_318);
+                            rt::lean_dec(x_310);
                             {
                                 let t_0 = rt::lean_box(0);
-                                let t_1 = x_321;
-                                x_314 = t_0;
-                                x_315 = t_1;
+                                let t_1 = x_327;
+                                x_320 = t_0;
+                                x_321 = t_1;
                             }
                             __blk = 34;
                             continue 'body;
@@ -1578,26 +1602,26 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 return x_117;
             }
             14 => {
-                x_135 = l_List_appendTR___redArg(x_130, x_131);
-                match x_134 as u32 {
+                x_141 = l_List_appendTR___redArg(x_136, x_137);
+                match x_140 as u32 {
                     0 => {
-                        rt::lean_ctor_set(x_133, 1, x_135);
-                        rt::lean_ctor_set(x_133, 0, x_127);
+                        rt::lean_ctor_set(x_139, 1, x_141);
+                        rt::lean_ctor_set(x_139, 0, x_133);
                         {
-                            let t_0 = x_133;
-                            x_137 = t_0;
+                            let t_0 = x_139;
+                            x_143 = t_0;
                         }
                         __blk = 15;
                         continue 'body;
                     }
                     1 => {
-                        x_138 =
+                        x_144 =
                             rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 2);
-                        rt::lean_ctor_set(x_138, 0, x_127);
-                        rt::lean_ctor_set(x_138, 1, x_135);
+                        rt::lean_ctor_set(x_144, 0, x_133);
+                        rt::lean_ctor_set(x_144, 1, x_141);
                         {
-                            let t_0 = x_138;
-                            x_137 = t_0;
+                            let t_0 = x_144;
+                            x_143 = t_0;
                         }
                         __blk = 15;
                         continue 'body;
@@ -1606,32 +1630,32 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             15 => {
-                rt::lean_ctor_set_uint8(x_137, 2 * core::mem::size_of::<usize>() as u32 + 0, x_128);
-                rt::lean_ctor_set_uint8(x_137, 2 * core::mem::size_of::<usize>() as u32 + 1, x_129);
-                return x_137;
+                rt::lean_ctor_set_uint8(x_143, 2 * core::mem::size_of::<usize>() as u32 + 0, x_134);
+                rt::lean_ctor_set_uint8(x_143, 2 * core::mem::size_of::<usize>() as u32 + 1, x_135);
+                return x_143;
             }
             16 => {
-                x_158 = l_List_appendTR___redArg(x_152, x_153);
-                x_159 = l_List_appendTR___redArg(x_158, x_154);
-                match x_157 as u32 {
+                x_164 = l_List_appendTR___redArg(x_158, x_159);
+                x_165 = l_List_appendTR___redArg(x_164, x_160);
+                match x_163 as u32 {
                     0 => {
-                        rt::lean_ctor_set(x_156, 1, x_159);
-                        rt::lean_ctor_set(x_156, 0, x_149);
+                        rt::lean_ctor_set(x_162, 1, x_165);
+                        rt::lean_ctor_set(x_162, 0, x_155);
                         {
-                            let t_0 = x_156;
-                            x_161 = t_0;
+                            let t_0 = x_162;
+                            x_167 = t_0;
                         }
                         __blk = 17;
                         continue 'body;
                     }
                     1 => {
-                        x_162 =
+                        x_168 =
                             rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 2);
-                        rt::lean_ctor_set(x_162, 0, x_149);
-                        rt::lean_ctor_set(x_162, 1, x_159);
+                        rt::lean_ctor_set(x_168, 0, x_155);
+                        rt::lean_ctor_set(x_168, 1, x_165);
                         {
-                            let t_0 = x_162;
-                            x_161 = t_0;
+                            let t_0 = x_168;
+                            x_167 = t_0;
                         }
                         __blk = 17;
                         continue 'body;
@@ -1640,48 +1664,48 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             17 => {
-                rt::lean_ctor_set_uint8(x_161, 2 * core::mem::size_of::<usize>() as u32 + 0, x_150);
-                rt::lean_ctor_set_uint8(x_161, 2 * core::mem::size_of::<usize>() as u32 + 1, x_151);
-                return x_161;
+                rt::lean_ctor_set_uint8(x_167, 2 * core::mem::size_of::<usize>() as u32 + 0, x_156);
+                rt::lean_ctor_set_uint8(x_167, 2 * core::mem::size_of::<usize>() as u32 + 1, x_157);
+                return x_167;
             }
             18 => {
-                x_174 = rt::lean_ctor_get(x_173, 0);
-                rt::lean_inc_ref(x_174);
-                x_175 =
-                    rt::lean_ctor_get_uint8(x_173, 2 * core::mem::size_of::<usize>() as u32 + 0);
-                x_176 =
-                    rt::lean_ctor_get_uint8(x_173, 2 * core::mem::size_of::<usize>() as u32 + 1);
-                rt::lean_dec_ref(x_173);
-                x_177 = 0u8;
-                x_178 = rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 3);
-                rt::lean_ctor_set(x_178, 0, x_165);
-                rt::lean_ctor_set(x_178, 1, x_169);
-                rt::lean_ctor_set_uint8(x_178, 2 * core::mem::size_of::<usize>() as u32 + 0, x_177);
-                rt::lean_ctor_set_uint8(x_178, 2 * core::mem::size_of::<usize>() as u32 + 1, x_177);
-                rt::lean_ctor_set_uint8(x_178, 2 * core::mem::size_of::<usize>() as u32 + 2, x_177);
-                x_179 = rt::lean_ctor_get(x_172, 1);
-                x_188 = (!rt::lean_is_exclusive(x_172)) as u8;
-                match x_188 as u32 {
+                x_180 = rt::lean_ctor_get(x_179, 0);
+                rt::lean_inc_ref(x_180);
+                x_181 =
+                    rt::lean_ctor_get_uint8(x_179, 2 * core::mem::size_of::<usize>() as u32 + 0);
+                x_182 =
+                    rt::lean_ctor_get_uint8(x_179, 2 * core::mem::size_of::<usize>() as u32 + 1);
+                rt::lean_dec_ref(x_179);
+                x_183 = 0u8;
+                x_184 = rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 3);
+                rt::lean_ctor_set(x_184, 0, x_171);
+                rt::lean_ctor_set(x_184, 1, x_175);
+                rt::lean_ctor_set_uint8(x_184, 2 * core::mem::size_of::<usize>() as u32 + 0, x_183);
+                rt::lean_ctor_set_uint8(x_184, 2 * core::mem::size_of::<usize>() as u32 + 1, x_183);
+                rt::lean_ctor_set_uint8(x_184, 2 * core::mem::size_of::<usize>() as u32 + 2, x_183);
+                x_185 = rt::lean_ctor_get(x_178, 1);
+                x_194 = (!rt::lean_is_exclusive(x_178)) as u8;
+                match x_194 as u32 {
                     0 => {
-                        x_189 = rt::lean_ctor_get(x_172, 0);
-                        rt::lean_dec(x_189);
+                        x_195 = rt::lean_ctor_get(x_178, 0);
+                        rt::lean_dec(x_195);
                         {
-                            let t_0 = x_172;
-                            let t_1 = x_188;
-                            x_181 = t_0;
-                            x_182 = t_1;
+                            let t_0 = x_178;
+                            let t_1 = x_194;
+                            x_187 = t_0;
+                            x_188 = t_1;
                         }
                         __blk = 19;
                         continue 'body;
                     }
                     1 => {
-                        rt::lean_inc(x_179);
-                        rt::lean_dec(x_172);
+                        rt::lean_inc(x_185);
+                        rt::lean_dec(x_178);
                         {
                             let t_0 = rt::lean_box(0);
-                            let t_1 = x_188;
-                            x_181 = t_0;
-                            x_182 = t_1;
+                            let t_1 = x_194;
+                            x_187 = t_0;
+                            x_188 = t_1;
                         }
                         __blk = 19;
                         continue 'body;
@@ -1690,29 +1714,29 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             19 => {
-                x_183 = rt::lean_alloc_ctor(1, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
-                rt::lean_ctor_set(x_183, 0, x_178);
-                rt::lean_ctor_set(x_183, 1, x_179);
-                x_184 = l_List_appendTR___redArg(x_170, x_183);
-                match x_182 as u32 {
+                x_189 = rt::lean_alloc_ctor(1, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                rt::lean_ctor_set(x_189, 0, x_184);
+                rt::lean_ctor_set(x_189, 1, x_185);
+                x_190 = l_List_appendTR___redArg(x_176, x_189);
+                match x_188 as u32 {
                     0 => {
-                        rt::lean_ctor_set(x_181, 1, x_184);
-                        rt::lean_ctor_set(x_181, 0, x_174);
+                        rt::lean_ctor_set(x_187, 1, x_190);
+                        rt::lean_ctor_set(x_187, 0, x_180);
                         {
-                            let t_0 = x_181;
-                            x_186 = t_0;
+                            let t_0 = x_187;
+                            x_192 = t_0;
                         }
                         __blk = 20;
                         continue 'body;
                     }
                     1 => {
-                        x_187 =
+                        x_193 =
                             rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 2);
-                        rt::lean_ctor_set(x_187, 0, x_174);
-                        rt::lean_ctor_set(x_187, 1, x_184);
+                        rt::lean_ctor_set(x_193, 0, x_180);
+                        rt::lean_ctor_set(x_193, 1, x_190);
                         {
-                            let t_0 = x_187;
-                            x_186 = t_0;
+                            let t_0 = x_193;
+                            x_192 = t_0;
                         }
                         __blk = 20;
                         continue 'body;
@@ -1721,37 +1745,37 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             20 => {
-                rt::lean_ctor_set_uint8(x_186, 2 * core::mem::size_of::<usize>() as u32 + 0, x_175);
-                rt::lean_ctor_set_uint8(x_186, 2 * core::mem::size_of::<usize>() as u32 + 1, x_176);
-                return x_186;
+                rt::lean_ctor_set_uint8(x_192, 2 * core::mem::size_of::<usize>() as u32 + 0, x_181);
+                rt::lean_ctor_set_uint8(x_192, 2 * core::mem::size_of::<usize>() as u32 + 1, x_182);
+                return x_192;
             }
             21 => {
-                rt::lean_inc(x_191);
-                x_192 = rt::lean_alloc_ctor(1, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
-                rt::lean_ctor_set(x_192, 0, x_191);
-                rt::lean_ctor_set(x_192, 1, x_1);
-                x_193 = l_Cljsound_infer(x_192, x_167);
-                match rt::lean_obj_tag(x_191) {
+                rt::lean_inc(x_197);
+                x_198 = rt::lean_alloc_ctor(1, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                rt::lean_ctor_set(x_198, 0, x_197);
+                rt::lean_ctor_set(x_198, 1, x_1);
+                x_199 = l_Cljsound_infer(x_198, x_173);
+                match rt::lean_obj_tag(x_197) {
                     0 => {
-                        x_194 = l_Cljsound_blocked(x_169);
-                        x_195 = l_Cljsound_result(x_194);
+                        x_200 = l_Cljsound_blocked(x_175);
+                        x_201 = l_Cljsound_result(x_200);
                         {
-                            let t_0 = x_193;
-                            let t_1 = x_195;
-                            x_172 = t_0;
-                            x_173 = t_1;
+                            let t_0 = x_199;
+                            let t_1 = x_201;
+                            x_178 = t_0;
+                            x_179 = t_1;
                         }
                         __blk = 18;
                         continue 'body;
                     }
                     1 => {
-                        rt::lean_dec_ref(x_191);
-                        rt::lean_inc_ref(x_193);
+                        rt::lean_dec_ref(x_197);
+                        rt::lean_inc_ref(x_199);
                         {
-                            let t_0 = x_193;
-                            let t_1 = x_193;
-                            x_172 = t_0;
-                            x_173 = t_1;
+                            let t_0 = x_199;
+                            let t_1 = x_199;
+                            x_178 = t_0;
+                            x_179 = t_1;
                         }
                         __blk = 18;
                         continue 'body;
@@ -1760,27 +1784,27 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             22 => {
-                x_211 = l_List_mapTR_loop___at___00Cljsound_infer_spec__1(x_207, x_204);
-                rt::lean_inc_ref(x_202);
-                match x_210 as u32 {
+                x_217 = l_List_mapTR_loop___at___00Cljsound_infer_spec__1(x_213, x_210);
+                rt::lean_inc_ref(x_208);
+                match x_216 as u32 {
                     0 => {
-                        rt::lean_ctor_set(x_209, 1, x_211);
-                        rt::lean_ctor_set(x_209, 0, x_202);
+                        rt::lean_ctor_set(x_215, 1, x_217);
+                        rt::lean_ctor_set(x_215, 0, x_208);
                         {
-                            let t_0 = x_209;
-                            x_213 = t_0;
+                            let t_0 = x_215;
+                            x_219 = t_0;
                         }
                         __blk = 23;
                         continue 'body;
                     }
                     1 => {
-                        x_214 =
+                        x_220 =
                             rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 2);
-                        rt::lean_ctor_set(x_214, 0, x_202);
-                        rt::lean_ctor_set(x_214, 1, x_211);
+                        rt::lean_ctor_set(x_220, 0, x_208);
+                        rt::lean_ctor_set(x_220, 1, x_217);
                         {
-                            let t_0 = x_214;
-                            x_213 = t_0;
+                            let t_0 = x_220;
+                            x_219 = t_0;
                         }
                         __blk = 23;
                         continue 'body;
@@ -1789,44 +1813,44 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             23 => {
-                rt::lean_ctor_set_uint8(x_213, 2 * core::mem::size_of::<usize>() as u32 + 0, x_203);
-                rt::lean_ctor_set_uint8(x_213, 2 * core::mem::size_of::<usize>() as u32 + 1, x_203);
-                return x_213;
+                rt::lean_ctor_set_uint8(x_219, 2 * core::mem::size_of::<usize>() as u32 + 0, x_209);
+                rt::lean_ctor_set_uint8(x_219, 2 * core::mem::size_of::<usize>() as u32 + 1, x_209);
+                return x_219;
             }
             24 => {
-                x_224 = rt::lean_ctor_get(x_223, 0);
-                rt::lean_inc_ref(x_224);
-                x_225 =
-                    rt::lean_ctor_get_uint8(x_223, 2 * core::mem::size_of::<usize>() as u32 + 0);
-                x_226 =
-                    rt::lean_ctor_get_uint8(x_223, 2 * core::mem::size_of::<usize>() as u32 + 1);
-                rt::lean_dec_ref(x_223);
-                x_227 = rt::lean_ctor_get(x_219, 1);
-                rt::lean_inc(x_227);
-                rt::lean_dec_ref(x_219);
-                x_228 = rt::lean_ctor_get(x_221, 1);
-                x_236 = (!rt::lean_is_exclusive(x_221)) as u8;
-                match x_236 as u32 {
+                x_230 = rt::lean_ctor_get(x_229, 0);
+                rt::lean_inc_ref(x_230);
+                x_231 =
+                    rt::lean_ctor_get_uint8(x_229, 2 * core::mem::size_of::<usize>() as u32 + 0);
+                x_232 =
+                    rt::lean_ctor_get_uint8(x_229, 2 * core::mem::size_of::<usize>() as u32 + 1);
+                rt::lean_dec_ref(x_229);
+                x_233 = rt::lean_ctor_get(x_225, 1);
+                rt::lean_inc(x_233);
+                rt::lean_dec_ref(x_225);
+                x_234 = rt::lean_ctor_get(x_227, 1);
+                x_242 = (!rt::lean_is_exclusive(x_227)) as u8;
+                match x_242 as u32 {
                     0 => {
-                        x_237 = rt::lean_ctor_get(x_221, 0);
-                        rt::lean_dec(x_237);
+                        x_243 = rt::lean_ctor_get(x_227, 0);
+                        rt::lean_dec(x_243);
                         {
-                            let t_0 = x_221;
-                            let t_1 = x_236;
-                            x_230 = t_0;
-                            x_231 = t_1;
+                            let t_0 = x_227;
+                            let t_1 = x_242;
+                            x_236 = t_0;
+                            x_237 = t_1;
                         }
                         __blk = 25;
                         continue 'body;
                     }
                     1 => {
-                        rt::lean_inc(x_228);
-                        rt::lean_dec(x_221);
+                        rt::lean_inc(x_234);
+                        rt::lean_dec(x_227);
                         {
                             let t_0 = rt::lean_box(0);
-                            let t_1 = x_236;
-                            x_230 = t_0;
-                            x_231 = t_1;
+                            let t_1 = x_242;
+                            x_236 = t_0;
+                            x_237 = t_1;
                         }
                         __blk = 25;
                         continue 'body;
@@ -1835,26 +1859,26 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             25 => {
-                x_232 = l_List_appendTR___redArg(x_227, x_228);
-                match x_231 as u32 {
+                x_238 = l_List_appendTR___redArg(x_233, x_234);
+                match x_237 as u32 {
                     0 => {
-                        rt::lean_ctor_set(x_230, 1, x_232);
-                        rt::lean_ctor_set(x_230, 0, x_224);
+                        rt::lean_ctor_set(x_236, 1, x_238);
+                        rt::lean_ctor_set(x_236, 0, x_230);
                         {
-                            let t_0 = x_230;
-                            x_234 = t_0;
+                            let t_0 = x_236;
+                            x_240 = t_0;
                         }
                         __blk = 26;
                         continue 'body;
                     }
                     1 => {
-                        x_235 =
+                        x_241 =
                             rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 2);
-                        rt::lean_ctor_set(x_235, 0, x_224);
-                        rt::lean_ctor_set(x_235, 1, x_232);
+                        rt::lean_ctor_set(x_241, 0, x_230);
+                        rt::lean_ctor_set(x_241, 1, x_238);
                         {
-                            let t_0 = x_235;
-                            x_234 = t_0;
+                            let t_0 = x_241;
+                            x_240 = t_0;
                         }
                         __blk = 26;
                         continue 'body;
@@ -1863,44 +1887,44 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             26 => {
-                rt::lean_ctor_set_uint8(x_234, 2 * core::mem::size_of::<usize>() as u32 + 0, x_225);
-                rt::lean_ctor_set_uint8(x_234, 2 * core::mem::size_of::<usize>() as u32 + 1, x_226);
-                return x_234;
+                rt::lean_ctor_set_uint8(x_240, 2 * core::mem::size_of::<usize>() as u32 + 0, x_231);
+                rt::lean_ctor_set_uint8(x_240, 2 * core::mem::size_of::<usize>() as u32 + 1, x_232);
+                return x_240;
             }
             27 => {
-                x_253 = l_Cljsound_result(x_252);
-                x_254 = rt::lean_ctor_get(x_253, 0);
-                rt::lean_inc_ref(x_254);
+                x_259 = l_Cljsound_result(x_258);
+                x_260 = rt::lean_ctor_get(x_259, 0);
+                rt::lean_inc_ref(x_260);
+                rt::lean_dec_ref(x_259);
+                x_261 = rt::lean_ctor_get(x_249, 1);
+                rt::lean_inc(x_261);
+                rt::lean_dec_ref(x_249);
+                x_262 = rt::lean_ctor_get(x_253, 1);
+                rt::lean_inc(x_262);
                 rt::lean_dec_ref(x_253);
-                x_255 = rt::lean_ctor_get(x_243, 1);
-                rt::lean_inc(x_255);
-                rt::lean_dec_ref(x_243);
-                x_256 = rt::lean_ctor_get(x_247, 1);
-                rt::lean_inc(x_256);
-                rt::lean_dec_ref(x_247);
-                x_257 = rt::lean_ctor_get(x_250, 1);
-                x_266 = (!rt::lean_is_exclusive(x_250)) as u8;
-                match x_266 as u32 {
+                x_263 = rt::lean_ctor_get(x_256, 1);
+                x_272 = (!rt::lean_is_exclusive(x_256)) as u8;
+                match x_272 as u32 {
                     0 => {
-                        x_267 = rt::lean_ctor_get(x_250, 0);
-                        rt::lean_dec(x_267);
+                        x_273 = rt::lean_ctor_get(x_256, 0);
+                        rt::lean_dec(x_273);
                         {
-                            let t_0 = x_250;
-                            let t_1 = x_266;
-                            x_259 = t_0;
-                            x_260 = t_1;
+                            let t_0 = x_256;
+                            let t_1 = x_272;
+                            x_265 = t_0;
+                            x_266 = t_1;
                         }
                         __blk = 28;
                         continue 'body;
                     }
                     1 => {
-                        rt::lean_inc(x_257);
-                        rt::lean_dec(x_250);
+                        rt::lean_inc(x_263);
+                        rt::lean_dec(x_256);
                         {
                             let t_0 = rt::lean_box(0);
-                            let t_1 = x_266;
-                            x_259 = t_0;
-                            x_260 = t_1;
+                            let t_1 = x_272;
+                            x_265 = t_0;
+                            x_266 = t_1;
                         }
                         __blk = 28;
                         continue 'body;
@@ -1909,27 +1933,27 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             28 => {
-                x_261 = l_List_appendTR___redArg(x_255, x_256);
-                x_262 = l_List_appendTR___redArg(x_261, x_257);
-                match x_260 as u32 {
+                x_267 = l_List_appendTR___redArg(x_261, x_262);
+                x_268 = l_List_appendTR___redArg(x_267, x_263);
+                match x_266 as u32 {
                     0 => {
-                        rt::lean_ctor_set(x_259, 1, x_262);
-                        rt::lean_ctor_set(x_259, 0, x_254);
+                        rt::lean_ctor_set(x_265, 1, x_268);
+                        rt::lean_ctor_set(x_265, 0, x_260);
                         {
-                            let t_0 = x_259;
-                            x_264 = t_0;
+                            let t_0 = x_265;
+                            x_270 = t_0;
                         }
                         __blk = 29;
                         continue 'body;
                     }
                     1 => {
-                        x_265 =
+                        x_271 =
                             rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 2);
-                        rt::lean_ctor_set(x_265, 0, x_254);
-                        rt::lean_ctor_set(x_265, 1, x_262);
+                        rt::lean_ctor_set(x_271, 0, x_260);
+                        rt::lean_ctor_set(x_271, 1, x_268);
                         {
-                            let t_0 = x_265;
-                            x_264 = t_0;
+                            let t_0 = x_271;
+                            x_270 = t_0;
                         }
                         __blk = 29;
                         continue 'body;
@@ -1938,61 +1962,61 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             29 => {
-                rt::lean_ctor_set_uint8(x_264, 2 * core::mem::size_of::<usize>() as u32 + 0, x_248);
-                rt::lean_ctor_set_uint8(x_264, 2 * core::mem::size_of::<usize>() as u32 + 1, x_248);
-                return x_264;
+                rt::lean_ctor_set_uint8(x_270, 2 * core::mem::size_of::<usize>() as u32 + 0, x_254);
+                rt::lean_ctor_set_uint8(x_270, 2 * core::mem::size_of::<usize>() as u32 + 1, x_254);
+                return x_270;
             }
             30 => {
-                x_270 = l_Cljsound_blocked(x_269);
-                rt::lean_dec_ref(x_269);
+                x_276 = l_Cljsound_blocked(x_275);
+                rt::lean_dec_ref(x_275);
                 {
-                    let t_0 = x_270;
-                    x_252 = t_0;
+                    let t_0 = x_276;
+                    x_258 = t_0;
                 }
                 __blk = 27;
                 continue 'body;
             }
-            31 => match rt::lean_obj_tag(x_272) {
+            31 => match rt::lean_obj_tag(x_278) {
                 0 => {
-                    rt::lean_dec_ref(x_272);
+                    rt::lean_dec_ref(x_278);
                     {
-                        let t_0 = x_273;
-                        x_269 = t_0;
+                        let t_0 = x_279;
+                        x_275 = t_0;
                     }
                     __blk = 30;
                     continue 'body;
                 }
                 _ => {
-                    rt::lean_dec_ref(x_273);
-                    x_274 = l_Cljsound_blocked(x_272);
-                    rt::lean_dec_ref(x_272);
+                    rt::lean_dec_ref(x_279);
+                    x_280 = l_Cljsound_blocked(x_278);
+                    rt::lean_dec_ref(x_278);
                     {
-                        let t_0 = x_274;
-                        x_252 = t_0;
+                        let t_0 = x_280;
+                        x_258 = t_0;
                     }
                     __blk = 27;
                     continue 'body;
                 }
             },
             32 => {
-                x_282 = l_Cljsound_join(x_277, x_278);
-                match x_281 as u32 {
+                x_288 = l_Cljsound_join(x_283, x_284);
+                match x_287 as u32 {
                     0 => {
-                        rt::lean_ctor_set(x_280, 0, x_282);
+                        rt::lean_ctor_set(x_286, 0, x_288);
                         {
-                            let t_0 = x_280;
-                            x_284 = t_0;
+                            let t_0 = x_286;
+                            x_290 = t_0;
                         }
                         __blk = 33;
                         continue 'body;
                     }
                     1 => {
-                        x_285 =
+                        x_291 =
                             rt::lean_alloc_ctor(0, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
-                        rt::lean_ctor_set(x_285, 0, x_282);
+                        rt::lean_ctor_set(x_291, 0, x_288);
                         {
-                            let t_0 = x_285;
-                            x_284 = t_0;
+                            let t_0 = x_291;
+                            x_290 = t_0;
                         }
                         __blk = 33;
                         continue 'body;
@@ -2002,34 +2026,34 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
             }
             33 => {
                 {
-                    let t_0 = x_284;
-                    x_252 = t_0;
+                    let t_0 = x_290;
+                    x_258 = t_0;
                 }
                 __blk = 27;
                 continue 'body;
             }
             34 => {
-                x_316 = l_List_appendTR___redArg(x_310, x_311);
-                x_317 = l_List_appendTR___redArg(x_316, x_312);
-                match x_315 as u32 {
+                x_322 = l_List_appendTR___redArg(x_316, x_317);
+                x_323 = l_List_appendTR___redArg(x_322, x_318);
+                match x_321 as u32 {
                     0 => {
-                        rt::lean_ctor_set(x_314, 1, x_317);
-                        rt::lean_ctor_set(x_314, 0, x_307);
+                        rt::lean_ctor_set(x_320, 1, x_323);
+                        rt::lean_ctor_set(x_320, 0, x_313);
                         {
-                            let t_0 = x_314;
-                            x_319 = t_0;
+                            let t_0 = x_320;
+                            x_325 = t_0;
                         }
                         __blk = 35;
                         continue 'body;
                     }
                     1 => {
-                        x_320 =
+                        x_326 =
                             rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 2);
-                        rt::lean_ctor_set(x_320, 0, x_307);
-                        rt::lean_ctor_set(x_320, 1, x_317);
+                        rt::lean_ctor_set(x_326, 0, x_313);
+                        rt::lean_ctor_set(x_326, 1, x_323);
                         {
-                            let t_0 = x_320;
-                            x_319 = t_0;
+                            let t_0 = x_326;
+                            x_325 = t_0;
                         }
                         __blk = 35;
                         continue 'body;
@@ -2038,9 +2062,9 @@ pub(crate) unsafe fn l_Cljsound_infer(mut x_1: Obj, mut x_2: Obj) -> Obj {
                 }
             }
             35 => {
-                rt::lean_ctor_set_uint8(x_319, 2 * core::mem::size_of::<usize>() as u32 + 0, x_308);
-                rt::lean_ctor_set_uint8(x_319, 2 * core::mem::size_of::<usize>() as u32 + 1, x_309);
-                return x_319;
+                rt::lean_ctor_set_uint8(x_325, 2 * core::mem::size_of::<usize>() as u32 + 0, x_314);
+                rt::lean_ctor_set_uint8(x_325, 2 * core::mem::size_of::<usize>() as u32 + 1, x_315);
+                return x_325;
             }
             _ => rt::lean_internal_panic_unreachable(),
         }
@@ -3164,20 +3188,20 @@ pub(crate) unsafe fn l_Cljsound_infer___closed__4() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__12___closed__1_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__13___closed__1_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__12___closed__0();
+    x_1 = l_Cljsound_infer___lam__13___closed__0();
     x_2 = l_Cljsound_result(x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__12___closed__1() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__13___closed__1() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__12___closed__1_init();
+    let v = l_Cljsound_infer___lam__13___closed__1_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -3191,7 +3215,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__12___closed__1() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__12___closed__0_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__13___closed__0_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
     x_1 = rt::lean_box(2);
@@ -3200,12 +3224,12 @@ unsafe fn l_Cljsound_infer___lam__12___closed__0_init() -> Obj {
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__12___closed__0() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__13___closed__0() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__12___closed__0_init();
+    let v = l_Cljsound_infer___lam__13___closed__0_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -3222,7 +3246,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__12___closed__0() -> Obj {
 unsafe fn l_Cljsound_infer___closed__6_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__13___closed__0();
+    x_1 = l_Cljsound_infer___lam__14___closed__0();
     x_2 = l_Cljsound_result(x_1);
     return x_2;
 }
@@ -3246,7 +3270,7 @@ pub(crate) unsafe fn l_Cljsound_infer___closed__6() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__13___closed__0_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__14___closed__0_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
     x_1 = rt::lean_box(3);
@@ -3255,12 +3279,12 @@ unsafe fn l_Cljsound_infer___lam__13___closed__0_init() -> Obj {
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__13___closed__0() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__0() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__13___closed__0_init();
+    let v = l_Cljsound_infer___lam__14___closed__0_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -5162,14 +5186,14 @@ pub(crate) unsafe fn l_Cljsound_contextArg(mut x_1: Obj) -> u8 {
     let mut x_11: Obj = rt::lean_box(0);
     let mut x_12: u8 = 0;
     let mut x_13: Obj = rt::lean_box(0);
-    let mut x_14: Obj = rt::lean_box(0);
+    let mut x_14: u8 = 0;
     let mut x_15: Obj = rt::lean_box(0);
     let mut x_16: Obj = rt::lean_box(0);
     let mut x_17: Obj = rt::lean_box(0);
     let mut x_18: Obj = rt::lean_box(0);
     let mut x_19: Obj = rt::lean_box(0);
-    let mut x_21: u8 = 0;
-    let mut x_22: u8 = 0;
+    let mut x_20: Obj = rt::lean_box(0);
+    let mut x_21: Obj = rt::lean_box(0);
     let mut x_23: u8 = 0;
     let mut x_24: u8 = 0;
     let mut x_25: u8 = 0;
@@ -5177,6 +5201,8 @@ pub(crate) unsafe fn l_Cljsound_contextArg(mut x_1: Obj) -> u8 {
     let mut x_27: u8 = 0;
     let mut x_28: u8 = 0;
     let mut x_29: u8 = 0;
+    let mut x_30: u8 = 0;
+    let mut x_31: u8 = 0;
     let mut __blk: u32 = 0;
     'body: loop {
         match __blk {
@@ -5190,7 +5216,7 @@ pub(crate) unsafe fn l_Cljsound_contextArg(mut x_1: Obj) -> u8 {
                     __blk = 0;
                     continue 'body;
                 }
-                19 => {
+                20 => {
                     x_9 = rt::lean_ctor_get(x_1, 1);
                     {
                         let t_0 = x_9;
@@ -5208,19 +5234,16 @@ pub(crate) unsafe fn l_Cljsound_contextArg(mut x_1: Obj) -> u8 {
                     __blk = 0;
                     continue 'body;
                 }
-                12 => {
+                15 => {
                     x_13 = rt::lean_ctor_get(x_1, 0);
-                    x_14 = rt::lean_ctor_get(x_1, 1);
                     {
                         let t_0 = x_13;
-                        let t_1 = x_14;
-                        x_3 = t_0;
-                        x_4 = t_1;
+                        x_1 = t_0;
                     }
-                    __blk = 1;
+                    __blk = 0;
                     continue 'body;
                 }
-                15 => {
+                12 => {
                     x_15 = rt::lean_ctor_get(x_1, 0);
                     x_16 = rt::lean_ctor_get(x_1, 1);
                     {
@@ -5235,22 +5258,34 @@ pub(crate) unsafe fn l_Cljsound_contextArg(mut x_1: Obj) -> u8 {
                 16 => {
                     x_17 = rt::lean_ctor_get(x_1, 0);
                     x_18 = rt::lean_ctor_get(x_1, 1);
-                    x_19 = rt::lean_ctor_get(x_1, 2);
-                    x_23 = l_Cljsound_contextArg(x_17);
-                    match x_23 as u32 {
+                    {
+                        let t_0 = x_17;
+                        let t_1 = x_18;
+                        x_3 = t_0;
+                        x_4 = t_1;
+                    }
+                    __blk = 1;
+                    continue 'body;
+                }
+                17 => {
+                    x_19 = rt::lean_ctor_get(x_1, 0);
+                    x_20 = rt::lean_ctor_get(x_1, 1);
+                    x_21 = rt::lean_ctor_get(x_1, 2);
+                    x_25 = l_Cljsound_contextArg(x_19);
+                    match x_25 as u32 {
                         0 => {
-                            x_24 = l_Cljsound_contextArg(x_18);
+                            x_26 = l_Cljsound_contextArg(x_20);
                             {
-                                let t_0 = x_24;
-                                x_21 = t_0;
+                                let t_0 = x_26;
+                                x_23 = t_0;
                             }
                             __blk = 2;
                             continue 'body;
                         }
                         1 => {
                             {
-                                let t_0 = x_23;
-                                x_21 = t_0;
+                                let t_0 = x_25;
+                                x_23 = t_0;
                             }
                             __blk = 2;
                             continue 'body;
@@ -5259,24 +5294,24 @@ pub(crate) unsafe fn l_Cljsound_contextArg(mut x_1: Obj) -> u8 {
                     }
                 }
                 8 => {
-                    x_25 = 1u8;
-                    return x_25;
-                }
-                23 => {
-                    x_26 = 1u8;
-                    return x_26;
-                }
-                20 => {
                     x_27 = 1u8;
                     return x_27;
                 }
-                17 => {
+                24 => {
                     x_28 = 1u8;
                     return x_28;
                 }
-                _ => {
-                    x_29 = 0u8;
+                21 => {
+                    x_29 = 1u8;
                     return x_29;
+                }
+                18 => {
+                    x_30 = 1u8;
+                    return x_30;
+                }
+                _ => {
+                    x_31 = 0u8;
+                    return x_31;
                 }
             },
             1 => {
@@ -5296,17 +5331,17 @@ pub(crate) unsafe fn l_Cljsound_contextArg(mut x_1: Obj) -> u8 {
                     _ => rt::lean_internal_panic_unreachable(),
                 }
             }
-            2 => match x_21 as u32 {
+            2 => match x_23 as u32 {
                 0 => {
                     {
-                        let t_0 = x_19;
+                        let t_0 = x_21;
                         x_1 = t_0;
                     }
                     __blk = 0;
                     continue 'body;
                 }
                 1 => {
-                    return x_21;
+                    return x_23;
                 }
                 _ => rt::lean_internal_panic_unreachable(),
             },
@@ -6210,10 +6245,452 @@ pub(crate) unsafe fn l_Cljsound_numericResult___closed__3() -> Obj {
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__8(mut x_1: Obj, mut x_2: Obj) -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__7___boxed(
+    mut x_1: Obj,
+    mut x_2: Obj,
+    mut x_3: Obj,
+) -> Obj {
+    let mut x_4: u8 = 0;
+    let mut x_5: Obj = rt::lean_box(0);
+    x_4 = rt::lean_unbox(x_2) as u8;
+    x_5 = l_Cljsound_infer___lam__7(x_1, x_4, x_3);
+    rt::lean_dec(x_1);
+    return x_5;
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
+pub(crate) unsafe fn l_Cljsound_infer___lam__7(mut x_1: Obj, mut x_2: u8, mut x_3: Obj) -> Obj {
+    let mut x_4: u8 = 0;
+    let mut x_5: Obj = rt::lean_box(0);
+    x_4 = l_Cljsound_contextArg(x_1);
+    x_5 = l_Cljsound_numericIdentityResult(x_2, x_3, x_4);
+    return x_5;
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
+pub(crate) unsafe fn l_Cljsound_numericIdentityResult(
+    mut x_1: u8,
+    mut x_2: Obj,
+    mut x_3: u8,
+) -> Obj {
+    let mut x_4: u8 = 0;
+    let mut x_6: Obj = rt::lean_box(0);
+    let mut x_7: u8 = 0;
+    let mut x_8: Obj = rt::lean_box(0);
+    let mut x_9: Obj = rt::lean_box(0);
+    let mut x_10: Obj = rt::lean_box(0);
+    let mut x_11: Obj = rt::lean_box(0);
+    let mut x_12: Obj = rt::lean_box(0);
+    let mut x_13: Obj = rt::lean_box(0);
+    let mut x_14: Obj = rt::lean_box(0);
+    let mut x_15: Obj = rt::lean_box(0);
+    let mut x_17: Obj = rt::lean_box(0);
+    let mut x_18: u8 = 0;
+    let mut x_19: Obj = rt::lean_box(0);
+    let mut x_21: Obj = rt::lean_box(0);
+    let mut x_22: Obj = rt::lean_box(0);
+    let mut x_23: u8 = 0;
+    let mut x_24: Obj = rt::lean_box(0);
+    let mut x_25: Obj = rt::lean_box(0);
+    let mut x_26: Obj = rt::lean_box(0);
+    let mut x_27: Obj = rt::lean_box(0);
+    let mut x_28: Obj = rt::lean_box(0);
+    let mut x_29: Obj = rt::lean_box(0);
+    let mut x_31: Obj = rt::lean_box(0);
+    let mut x_32: u8 = 0;
+    let mut x_33: Obj = rt::lean_box(0);
+    let mut x_35: Obj = rt::lean_box(0);
+    let mut x_36: Obj = rt::lean_box(0);
+    let mut x_37: u8 = 0;
+    let mut x_38: Obj = rt::lean_box(0);
+    let mut x_39: Obj = rt::lean_box(0);
+    let mut x_40: Obj = rt::lean_box(0);
+    let mut __blk: u32 = 0;
+    'body: loop {
+        match __blk {
+            0 => {
+                x_4 = 1u8;
+                match x_1 as u32 {
+                    0 => {
+                        x_39 = l_Cljsound_numericIdentityResult___closed__2();
+                        {
+                            let t_0 = x_39;
+                            x_6 = t_0;
+                        }
+                        __blk = 1;
+                        continue 'body;
+                    }
+                    1 => {
+                        x_40 = l_Cljsound_numericIdentityResult___closed__3();
+                        {
+                            let t_0 = x_40;
+                            x_6 = t_0;
+                        }
+                        __blk = 1;
+                        continue 'body;
+                    }
+                    _ => rt::lean_internal_panic_unreachable(),
+                }
+            }
+            1 => {
+                x_7 = l_Cljsound_numericIdentityCoverage(x_2);
+                match x_7 as u32 {
+                    0 => {
+                        rt::lean_dec(x_2);
+                        x_8 = l_Cljsound_numericResult___closed__1();
+                        return x_8;
+                    }
+                    1 => {
+                        x_9 =
+                            rt::lean_alloc_ctor(0, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                        rt::lean_ctor_set(x_9, 0, x_2);
+                        x_10 = l_Cljsound_result(x_9);
+                        return x_10;
+                    }
+                    2 => {
+                        x_11 = l_Cljsound_numericIdentityResult___closed__1();
+                        x_12 =
+                            rt::lean_alloc_ctor(1, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                        rt::lean_ctor_set(x_12, 0, x_2);
+                        rt::lean_inc_ref(x_6);
+                        x_13 =
+                            rt::lean_alloc_ctor(1, 3, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                        rt::lean_ctor_set(x_13, 0, x_6);
+                        rt::lean_ctor_set(x_13, 1, x_11);
+                        rt::lean_ctor_set(x_13, 2, x_12);
+                        x_14 = l_Cljsound_result(x_13);
+                        x_15 = rt::lean_ctor_get(x_14, 0);
+                        x_23 = (!rt::lean_is_exclusive(x_14)) as u8;
+                        match x_23 as u32 {
+                            0 => {
+                                x_24 = rt::lean_ctor_get(x_14, 1);
+                                rt::lean_dec(x_24);
+                                {
+                                    let t_0 = x_14;
+                                    let t_1 = x_23;
+                                    x_17 = t_0;
+                                    x_18 = t_1;
+                                }
+                                __blk = 2;
+                                continue 'body;
+                            }
+                            1 => {
+                                rt::lean_inc(x_15);
+                                rt::lean_dec(x_14);
+                                {
+                                    let t_0 = rt::lean_box(0);
+                                    let t_1 = x_23;
+                                    x_17 = t_0;
+                                    x_18 = t_1;
+                                }
+                                __blk = 2;
+                                continue 'body;
+                            }
+                            _ => rt::lean_internal_panic_unreachable(),
+                        }
+                    }
+                    3 => {
+                        x_25 = l_Cljsound_numericIdentityResult___closed__1();
+                        x_26 =
+                            rt::lean_alloc_ctor(1, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                        rt::lean_ctor_set(x_26, 0, x_2);
+                        rt::lean_inc_ref(x_6);
+                        x_27 =
+                            rt::lean_alloc_ctor(2, 4, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                        rt::lean_ctor_set(x_27, 0, x_6);
+                        rt::lean_ctor_set(x_27, 1, x_25);
+                        rt::lean_ctor_set(x_27, 2, x_26);
+                        rt::lean_ctor_set(x_27, 3, x_25);
+                        x_28 = l_Cljsound_result(x_27);
+                        x_29 = rt::lean_ctor_get(x_28, 0);
+                        x_37 = (!rt::lean_is_exclusive(x_28)) as u8;
+                        match x_37 as u32 {
+                            0 => {
+                                x_38 = rt::lean_ctor_get(x_28, 1);
+                                rt::lean_dec(x_38);
+                                {
+                                    let t_0 = x_28;
+                                    let t_1 = x_37;
+                                    x_31 = t_0;
+                                    x_32 = t_1;
+                                }
+                                __blk = 4;
+                                continue 'body;
+                            }
+                            1 => {
+                                rt::lean_inc(x_29);
+                                rt::lean_dec(x_28);
+                                {
+                                    let t_0 = rt::lean_box(0);
+                                    let t_1 = x_37;
+                                    x_31 = t_0;
+                                    x_32 = t_1;
+                                }
+                                __blk = 4;
+                                continue 'body;
+                            }
+                            _ => rt::lean_internal_panic_unreachable(),
+                        }
+                    }
+                    _ => rt::lean_internal_panic_unreachable(),
+                }
+            }
+            2 => {
+                x_19 = rt::lean_box(0);
+                match x_18 as u32 {
+                    0 => {
+                        rt::lean_ctor_set(x_17, 1, x_19);
+                        {
+                            let t_0 = x_17;
+                            x_21 = t_0;
+                        }
+                        __blk = 3;
+                        continue 'body;
+                    }
+                    1 => {
+                        x_22 =
+                            rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 2);
+                        rt::lean_ctor_set(x_22, 0, x_15);
+                        rt::lean_ctor_set(x_22, 1, x_19);
+                        {
+                            let t_0 = x_22;
+                            x_21 = t_0;
+                        }
+                        __blk = 3;
+                        continue 'body;
+                    }
+                    _ => rt::lean_internal_panic_unreachable(),
+                }
+            }
+            3 => {
+                rt::lean_ctor_set_uint8(x_21, 2 * core::mem::size_of::<usize>() as u32 + 0, x_4);
+                rt::lean_ctor_set_uint8(x_21, 2 * core::mem::size_of::<usize>() as u32 + 1, x_3);
+                return x_21;
+            }
+            4 => {
+                x_33 = rt::lean_box(0);
+                match x_32 as u32 {
+                    0 => {
+                        rt::lean_ctor_set(x_31, 1, x_33);
+                        {
+                            let t_0 = x_31;
+                            x_35 = t_0;
+                        }
+                        __blk = 5;
+                        continue 'body;
+                    }
+                    1 => {
+                        x_36 =
+                            rt::lean_alloc_ctor(0, 2, 0 * core::mem::size_of::<usize>() as u32 + 2);
+                        rt::lean_ctor_set(x_36, 0, x_29);
+                        rt::lean_ctor_set(x_36, 1, x_33);
+                        {
+                            let t_0 = x_36;
+                            x_35 = t_0;
+                        }
+                        __blk = 5;
+                        continue 'body;
+                    }
+                    _ => rt::lean_internal_panic_unreachable(),
+                }
+            }
+            5 => {
+                rt::lean_ctor_set_uint8(x_35, 2 * core::mem::size_of::<usize>() as u32 + 0, x_4);
+                rt::lean_ctor_set_uint8(x_35, 2 * core::mem::size_of::<usize>() as u32 + 1, x_3);
+                return x_35;
+            }
+            _ => rt::lean_internal_panic_unreachable(),
+        }
+    }
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
+pub(crate) unsafe fn l_Cljsound_numericIdentityCoverage(mut x_1: Obj) -> u8 {
+    let mut x_2: u8 = 0;
+    let mut x_3: u8 = 0;
+    let mut x_4: u8 = 0;
+    let mut x_5: Obj = rt::lean_box(0);
+    let mut x_6: Obj = rt::lean_box(0);
+    let mut x_7: u8 = 0;
+    let mut x_8: u8 = 0;
+    let mut x_9: u8 = 0;
+    let mut x_10: u8 = 0;
+    match rt::lean_obj_tag(x_1) {
+        0 => {
+            x_2 = 0u8;
+            return x_2;
+        }
+        1 => {
+            x_3 = 1u8;
+            return x_3;
+        }
+        3 => {
+            x_4 = 1u8;
+            return x_4;
+        }
+        11 => {
+            x_5 = rt::lean_ctor_get(x_1, 0);
+            x_6 = rt::lean_ctor_get(x_1, 1);
+            x_7 = l_Cljsound_numericIdentityCoverage(x_5);
+            x_8 = l_Cljsound_numericIdentityCoverage(x_6);
+            x_9 = l_Cljsound_Coverage_combine(x_7, x_8);
+            return x_9;
+        }
+        _ => {
+            x_10 = 2u8;
+            return x_10;
+        }
+    }
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    clippy::all
+)]
+unsafe fn l_Cljsound_numericIdentityResult___closed__1_init() -> Obj {
+    let mut x_1: Obj = rt::lean_box(0);
+    let mut x_2: Obj = rt::lean_box(0);
+    x_1 = l_Cljsound_numericIdentityResult___closed__0();
+    x_2 = rt::lean_alloc_ctor(1, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
+    rt::lean_ctor_set(x_2, 0, x_1);
+    return x_2;
+}
+#[allow(dead_code, non_snake_case, clippy::all)]
+pub(crate) unsafe fn l_Cljsound_numericIdentityResult___closed__1() -> Obj {
+    thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
+    if let Some(v) = CELL.with(|c| c.get().copied()) {
+        return v;
+    }
+    let v = l_Cljsound_numericIdentityResult___closed__1_init();
+    rt::lean_mark_persistent(v);
+    CELL.with(|c| *c.get_or_init(|| v))
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    clippy::all
+)]
+unsafe fn l_Cljsound_numericIdentityResult___closed__0_init() -> Obj {
+    let mut x_1: Obj = rt::lean_box(0);
+    let mut x_2: Obj = rt::lean_box(0);
+    let mut x_3: Obj = rt::lean_box(0);
+    x_1 = rt::lean_box(1);
+    x_2 = rt::lean_box(3);
+    x_3 = l_Cljsound_join(x_2, x_1);
+    return x_3;
+}
+#[allow(dead_code, non_snake_case, clippy::all)]
+pub(crate) unsafe fn l_Cljsound_numericIdentityResult___closed__0() -> Obj {
+    thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
+    if let Some(v) = CELL.with(|c| c.get().copied()) {
+        return v;
+    }
+    let v = l_Cljsound_numericIdentityResult___closed__0_init();
+    rt::lean_mark_persistent(v);
+    CELL.with(|c| *c.get_or_init(|| v))
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    clippy::all
+)]
+unsafe fn l_Cljsound_numericIdentityResult___closed__2_init() -> Obj {
+    let mut x_1: Obj = rt::lean_box(0);
+    x_1 = rt::lean_mk_string_unchecked("+", 1, 1);
+    return x_1;
+}
+#[allow(dead_code, non_snake_case, clippy::all)]
+pub(crate) unsafe fn l_Cljsound_numericIdentityResult___closed__2() -> Obj {
+    thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
+    if let Some(v) = CELL.with(|c| c.get().copied()) {
+        return v;
+    }
+    let v = l_Cljsound_numericIdentityResult___closed__2_init();
+    rt::lean_mark_persistent(v);
+    CELL.with(|c| *c.get_or_init(|| v))
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    clippy::all
+)]
+unsafe fn l_Cljsound_numericIdentityResult___closed__3_init() -> Obj {
+    let mut x_1: Obj = rt::lean_box(0);
+    x_1 = rt::lean_mk_string_unchecked("*", 1, 1);
+    return x_1;
+}
+#[allow(dead_code, non_snake_case, clippy::all)]
+pub(crate) unsafe fn l_Cljsound_numericIdentityResult___closed__3() -> Obj {
+    thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
+    if let Some(v) = CELL.with(|c| c.get().copied()) {
+        return v;
+    }
+    let v = l_Cljsound_numericIdentityResult___closed__3_init();
+    rt::lean_mark_persistent(v);
+    CELL.with(|c| *c.get_or_init(|| v))
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
+pub(crate) unsafe fn l_Cljsound_infer___lam__9(mut x_1: Obj, mut x_2: Obj) -> Obj {
     let mut x_3: Obj = rt::lean_box(0);
     let mut x_4: Obj = rt::lean_box(0);
-    x_3 = rt::lean_alloc_closure(l_Cljsound_infer___lam__7 as *const (), 2, 1);
+    x_3 = rt::lean_alloc_closure(l_Cljsound_infer___lam__8 as *const (), 2, 1);
     rt::lean_closure_set(x_3, 0, x_2);
     x_4 = l_Cljsound_withType(x_1, x_3);
     return x_4;
@@ -6229,7 +6706,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__8(mut x_1: Obj, mut x_2: Obj) -> Ob
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__7(mut x_1: Obj, mut x_2: Obj) -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__8(mut x_1: Obj, mut x_2: Obj) -> Obj {
     let mut x_3: Obj = rt::lean_box(0);
     let mut x_4: Obj = rt::lean_box(0);
     let mut x_5: Obj = rt::lean_box(0);
@@ -6246,7 +6723,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__7(mut x_1: Obj, mut x_2: Obj) -> Ob
                 x_3 = l_Cljsound_conjTy(x_2, x_1);
                 match rt::lean_obj_tag(x_3) {
                     0 => {
-                        x_4 = l_Cljsound_infer___lam__7___closed__2();
+                        x_4 = l_Cljsound_infer___lam__8___closed__2();
                         return x_4;
                     }
                     1 => {
@@ -6604,20 +7081,20 @@ pub(crate) unsafe fn l_Cljsound_conjTy(mut x_1: Obj, mut x_2: Obj) -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__7___closed__2_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__8___closed__2_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__7___closed__1();
+    x_1 = l_Cljsound_infer___lam__8___closed__1();
     x_2 = l_Cljsound_result(x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__7___closed__2() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__8___closed__2() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__7___closed__2_init();
+    let v = l_Cljsound_infer___lam__8___closed__2_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -6631,21 +7108,21 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__7___closed__2() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__7___closed__1_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__8___closed__1_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__7___closed__0();
+    x_1 = l_Cljsound_infer___lam__8___closed__0();
     x_2 = rt::lean_alloc_ctor(3, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__7___closed__1() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__8___closed__1() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__7___closed__1_init();
+    let v = l_Cljsound_infer___lam__8___closed__1_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -6659,20 +7136,40 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__7___closed__1() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__7___closed__0_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__8___closed__0_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     x_1 = rt::lean_mk_string_unchecked("conj-input", 10, 10);
     return x_1;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__7___closed__0() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__8___closed__0() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__7___closed__0_init();
+    let v = l_Cljsound_infer___lam__8___closed__0_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
+}
+
+#[allow(
+    dead_code,
+    non_snake_case,
+    unused_mut,
+    unused_assignments,
+    unused_variables,
+    unreachable_code,
+    unused_unsafe,
+    clippy::all
+)]
+pub(crate) unsafe fn l_Cljsound_infer___lam__12(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
+    let mut x_4: Obj = rt::lean_box(0);
+    let mut x_5: Obj = rt::lean_box(0);
+    x_4 = rt::lean_alloc_closure(l_Cljsound_infer___lam__11 as *const (), 3, 2);
+    rt::lean_closure_set(x_4, 0, x_3);
+    rt::lean_closure_set(x_4, 1, x_1);
+    x_5 = l_Cljsound_withType(x_2, x_4);
+    return x_5;
 }
 
 #[allow(
@@ -6708,26 +7205,6 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__11(mut x_1: Obj, mut x_2: Obj, mut 
 pub(crate) unsafe fn l_Cljsound_infer___lam__10(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
     let mut x_4: Obj = rt::lean_box(0);
     let mut x_5: Obj = rt::lean_box(0);
-    x_4 = rt::lean_alloc_closure(l_Cljsound_infer___lam__9 as *const (), 3, 2);
-    rt::lean_closure_set(x_4, 0, x_3);
-    rt::lean_closure_set(x_4, 1, x_1);
-    x_5 = l_Cljsound_withType(x_2, x_4);
-    return x_5;
-}
-
-#[allow(
-    dead_code,
-    non_snake_case,
-    unused_mut,
-    unused_assignments,
-    unused_variables,
-    unreachable_code,
-    unused_unsafe,
-    clippy::all
-)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__9(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
-    let mut x_4: Obj = rt::lean_box(0);
-    let mut x_5: Obj = rt::lean_box(0);
     let mut x_6: Obj = rt::lean_box(0);
     let mut x_7: Obj = rt::lean_box(0);
     let mut x_9: Obj = rt::lean_box(0);
@@ -6748,7 +7225,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__9(mut x_1: Obj, mut x_2: Obj, mut x
                     x_5 = l_Cljsound_assocTy(x_4, x_3, x_2);
                     match rt::lean_obj_tag(x_5) {
                         0 => {
-                            x_6 = l_Cljsound_infer___lam__9___closed__2();
+                            x_6 = l_Cljsound_infer___lam__10___closed__2();
                             return x_6;
                         }
                         1 => {
@@ -6787,7 +7264,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__9(mut x_1: Obj, mut x_2: Obj, mut x
                     rt::lean_dec(x_3);
                     rt::lean_dec(x_2);
                     rt::lean_dec(x_1);
-                    x_16 = l_Cljsound_infer___lam__9___closed__5();
+                    x_16 = l_Cljsound_infer___lam__10___closed__5();
                     return x_16;
                 }
             },
@@ -7178,20 +7655,20 @@ pub(crate) unsafe fn l_Cljsound_assocTy(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__9___closed__2_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__10___closed__2_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__9___closed__1();
+    x_1 = l_Cljsound_infer___lam__10___closed__1();
     x_2 = l_Cljsound_result(x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__2() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__10___closed__2() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__9___closed__2_init();
+    let v = l_Cljsound_infer___lam__10___closed__2_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -7205,21 +7682,21 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__2() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__9___closed__1_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__10___closed__1_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__9___closed__0();
+    x_1 = l_Cljsound_infer___lam__10___closed__0();
     x_2 = rt::lean_alloc_ctor(3, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__1() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__10___closed__1() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__9___closed__1_init();
+    let v = l_Cljsound_infer___lam__10___closed__1_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -7233,18 +7710,18 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__1() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__9___closed__0_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__10___closed__0_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     x_1 = rt::lean_mk_string_unchecked("assoc-input", 11, 11);
     return x_1;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__0() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__10___closed__0() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__9___closed__0_init();
+    let v = l_Cljsound_infer___lam__10___closed__0_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -7258,20 +7735,20 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__0() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__9___closed__5_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__10___closed__5_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__9___closed__4();
+    x_1 = l_Cljsound_infer___lam__10___closed__4();
     x_2 = l_Cljsound_result(x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__5() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__10___closed__5() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__9___closed__5_init();
+    let v = l_Cljsound_infer___lam__10___closed__5_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -7285,21 +7762,21 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__5() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__9___closed__4_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__10___closed__4_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__9___closed__3();
+    x_1 = l_Cljsound_infer___lam__10___closed__3();
     x_2 = rt::lean_alloc_ctor(3, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__4() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__10___closed__4() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__9___closed__4_init();
+    let v = l_Cljsound_infer___lam__10___closed__4_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -7313,18 +7790,18 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__4() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__9___closed__3_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__10___closed__3_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     x_1 = rt::lean_mk_string_unchecked("assoc-key", 9, 9);
     return x_1;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__9___closed__3() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__10___closed__3() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__9___closed__3_init();
+    let v = l_Cljsound_infer___lam__10___closed__3_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -7775,7 +8252,7 @@ pub(crate) unsafe fn l_Cljsound_refineEnv(mut x_1: Obj, mut x_2: Obj, mut x_3: u
             0 => {
                 x_4 = l_Cljsound_CoreExpr_bare(x_2);
                 match rt::lean_obj_tag(x_4) {
-                    21 => {
+                    22 => {
                         x_5 = rt::lean_ctor_get(x_4, 0);
                         rt::lean_inc(x_5);
                         rt::lean_dec_ref(x_4);
@@ -7808,7 +8285,7 @@ pub(crate) unsafe fn l_Cljsound_refineEnv(mut x_1: Obj, mut x_2: Obj, mut x_3: u
                                     _ => rt::lean_internal_panic_unreachable(),
                                 }
                             }
-                            23 => {
+                            24 => {
                                 x_15 = rt::lean_ctor_get(x_6, 0);
                                 rt::lean_inc(x_15);
                                 x_16 = rt::lean_ctor_get(x_6, 1);
@@ -8759,7 +9236,7 @@ pub(crate) unsafe fn l_Cljsound_refineEnv___closed__1() -> Obj {
 )]
 unsafe fn l_Cljsound_infer___closed__17_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
-    x_1 = rt::lean_alloc_closure(l_Cljsound_infer___lam__12___boxed as *const (), 1, 0);
+    x_1 = rt::lean_alloc_closure(l_Cljsound_infer___lam__13___boxed as *const (), 1, 0);
     return x_1;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
@@ -8783,9 +9260,9 @@ pub(crate) unsafe fn l_Cljsound_infer___closed__17() -> Obj {
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__12___boxed(mut x_1: Obj) -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__13___boxed(mut x_1: Obj) -> Obj {
     let mut x_2: Obj = rt::lean_box(0);
-    x_2 = l_Cljsound_infer___lam__12(x_1);
+    x_2 = l_Cljsound_infer___lam__13(x_1);
     rt::lean_dec(x_1);
     return x_2;
 }
@@ -8800,9 +9277,9 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__12___boxed(mut x_1: Obj) -> Obj {
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__12(mut x_1: Obj) -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__13(mut x_1: Obj) -> Obj {
     let mut x_2: Obj = rt::lean_box(0);
-    x_2 = l_Cljsound_infer___lam__12___closed__1();
+    x_2 = l_Cljsound_infer___lam__13___closed__1();
     return x_2;
 }
 
@@ -8816,9 +9293,9 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__12(mut x_1: Obj) -> Obj {
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__13___boxed(mut x_1: Obj, mut x_2: Obj) -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__14___boxed(mut x_1: Obj, mut x_2: Obj) -> Obj {
     let mut x_3: Obj = rt::lean_box(0);
-    x_3 = l_Cljsound_infer___lam__13(x_1, x_2);
+    x_3 = l_Cljsound_infer___lam__14(x_1, x_2);
     rt::lean_dec(x_1);
     return x_3;
 }
@@ -8833,7 +9310,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__13___boxed(mut x_1: Obj, mut x_2: O
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__13(mut x_1: Obj, mut x_2: Obj) -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__14(mut x_1: Obj, mut x_2: Obj) -> Obj {
     let mut x_4: Obj = rt::lean_box(0);
     let mut x_5: u8 = 0;
     let mut x_6: Obj = rt::lean_box(0);
@@ -8882,7 +9359,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__13(mut x_1: Obj, mut x_2: Obj) -> O
                     }
                     1 => {
                         rt::lean_dec(x_2);
-                        x_21 = l_Cljsound_infer___lam__13___closed__0();
+                        x_21 = l_Cljsound_infer___lam__14___closed__0();
                         x_22 = 0u8;
                         {
                             let t_0 = x_21;
@@ -8894,7 +9371,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__13(mut x_1: Obj, mut x_2: Obj) -> O
                         continue 'body;
                     }
                     2 => {
-                        x_23 = l_Cljsound_infer___lam__13___closed__1();
+                        x_23 = l_Cljsound_infer___lam__14___closed__1();
                         x_24 = l_Cljsound_numericResult___closed__2();
                         x_25 =
                             rt::lean_alloc_ctor(1, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
@@ -8915,7 +9392,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__13(mut x_1: Obj, mut x_2: Obj) -> O
                         continue 'body;
                     }
                     3 => {
-                        x_28 = l_Cljsound_infer___lam__13___closed__1();
+                        x_28 = l_Cljsound_infer___lam__14___closed__1();
                         x_29 = l_Cljsound_numericResult___closed__2();
                         x_30 =
                             rt::lean_alloc_ctor(1, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
@@ -9018,18 +9495,18 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__13(mut x_1: Obj, mut x_2: Obj) -> O
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__13___closed__1_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__14___closed__1_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     x_1 = rt::lean_mk_string_unchecked("inc", 3, 3);
     return x_1;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__13___closed__1() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__1() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__13___closed__1_init();
+    let v = l_Cljsound_infer___lam__14___closed__1_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -9044,10 +9521,10 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__13___closed__1() -> Obj {
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__16(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__17(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
     let mut x_4: Obj = rt::lean_box(0);
     let mut x_5: Obj = rt::lean_box(0);
-    x_4 = rt::lean_alloc_closure(l_Cljsound_infer___lam__15 as *const (), 3, 2);
+    x_4 = rt::lean_alloc_closure(l_Cljsound_infer___lam__16 as *const (), 3, 2);
     rt::lean_closure_set(x_4, 0, x_3);
     rt::lean_closure_set(x_4, 1, x_1);
     x_5 = l_Cljsound_withType(x_2, x_4);
@@ -9064,10 +9541,10 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__16(mut x_1: Obj, mut x_2: Obj, mut 
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__15(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__16(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
     let mut x_4: Obj = rt::lean_box(0);
     let mut x_5: Obj = rt::lean_box(0);
-    x_4 = rt::lean_alloc_closure(l_Cljsound_infer___lam__14___boxed as *const (), 3, 2);
+    x_4 = rt::lean_alloc_closure(l_Cljsound_infer___lam__15___boxed as *const (), 3, 2);
     rt::lean_closure_set(x_4, 0, x_1);
     rt::lean_closure_set(x_4, 1, x_3);
     x_5 = l_Cljsound_withType(x_2, x_4);
@@ -9084,13 +9561,13 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__15(mut x_1: Obj, mut x_2: Obj, mut 
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__14___boxed(
+pub(crate) unsafe fn l_Cljsound_infer___lam__15___boxed(
     mut x_1: Obj,
     mut x_2: Obj,
     mut x_3: Obj,
 ) -> Obj {
     let mut x_4: Obj = rt::lean_box(0);
-    x_4 = l_Cljsound_infer___lam__14(x_1, x_2, x_3);
+    x_4 = l_Cljsound_infer___lam__15(x_1, x_2, x_3);
     rt::lean_dec(x_3);
     rt::lean_dec(x_2);
     return x_4;
@@ -9106,7 +9583,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__14___boxed(
     unused_unsafe,
     clippy::all
 )]
-pub(crate) unsafe fn l_Cljsound_infer___lam__14(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__15(mut x_1: Obj, mut x_2: Obj, mut x_3: Obj) -> Obj {
     let mut x_4: u8 = 0;
     let mut x_5: u8 = 0;
     let mut x_6: Obj = rt::lean_box(0);
@@ -9128,7 +9605,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__14(mut x_1: Obj, mut x_2: Obj, mut 
                 }
                 1 => {
                     rt::lean_dec(x_1);
-                    x_9 = l_Cljsound_infer___lam__14___closed__2();
+                    x_9 = l_Cljsound_infer___lam__15___closed__2();
                     return x_9;
                 }
                 _ => rt::lean_internal_panic_unreachable(),
@@ -9136,7 +9613,7 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__14(mut x_1: Obj, mut x_2: Obj, mut 
         }
         1 => {
             rt::lean_dec(x_1);
-            x_10 = l_Cljsound_infer___lam__14___closed__5();
+            x_10 = l_Cljsound_infer___lam__15___closed__5();
             return x_10;
         }
         _ => rt::lean_internal_panic_unreachable(),
@@ -9523,20 +10000,20 @@ pub(crate) unsafe fn l_Cljsound_lookupTy(mut x_1: Obj, mut x_2: Obj, mut x_3: Ob
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__14___closed__2_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__15___closed__2_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__14___closed__1();
+    x_1 = l_Cljsound_infer___lam__15___closed__1();
     x_2 = l_Cljsound_result(x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__2() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__15___closed__2() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__14___closed__2_init();
+    let v = l_Cljsound_infer___lam__15___closed__2_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -9550,21 +10027,21 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__2() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__14___closed__1_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__15___closed__1_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__14___closed__0();
+    x_1 = l_Cljsound_infer___lam__15___closed__0();
     x_2 = rt::lean_alloc_ctor(3, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__1() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__15___closed__1() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__14___closed__1_init();
+    let v = l_Cljsound_infer___lam__15___closed__1_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -9578,18 +10055,18 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__1() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__14___closed__0_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__15___closed__0_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     x_1 = rt::lean_mk_string_unchecked("indexed-vector-get", 18, 18);
     return x_1;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__0() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__15___closed__0() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__14___closed__0_init();
+    let v = l_Cljsound_infer___lam__15___closed__0_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -9603,20 +10080,20 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__0() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__14___closed__5_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__15___closed__5_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__14___closed__4();
+    x_1 = l_Cljsound_infer___lam__15___closed__4();
     x_2 = l_Cljsound_result(x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__5() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__15___closed__5() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__14___closed__5_init();
+    let v = l_Cljsound_infer___lam__15___closed__5_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -9630,21 +10107,21 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__5() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__14___closed__4_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__15___closed__4_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     let mut x_2: Obj = rt::lean_box(0);
-    x_1 = l_Cljsound_infer___lam__14___closed__3();
+    x_1 = l_Cljsound_infer___lam__15___closed__3();
     x_2 = rt::lean_alloc_ctor(3, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
     rt::lean_ctor_set(x_2, 0, x_1);
     return x_2;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__4() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__15___closed__4() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__14___closed__4_init();
+    let v = l_Cljsound_infer___lam__15___closed__4_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -9658,18 +10135,18 @@ pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__4() -> Obj {
     unreachable_code,
     clippy::all
 )]
-unsafe fn l_Cljsound_infer___lam__14___closed__3_init() -> Obj {
+unsafe fn l_Cljsound_infer___lam__15___closed__3_init() -> Obj {
     let mut x_1: Obj = rt::lean_box(0);
     x_1 = rt::lean_mk_string_unchecked("indexed-string-get", 18, 18);
     return x_1;
 }
 #[allow(dead_code, non_snake_case, clippy::all)]
-pub(crate) unsafe fn l_Cljsound_infer___lam__14___closed__3() -> Obj {
+pub(crate) unsafe fn l_Cljsound_infer___lam__15___closed__3() -> Obj {
     thread_local! { static CELL: core::cell::OnceCell<Obj> = const { core::cell::OnceCell::new() }; }
     if let Some(v) = CELL.with(|c| c.get().copied()) {
         return v;
     }
-    let v = l_Cljsound_infer___lam__14___closed__3_init();
+    let v = l_Cljsound_infer___lam__15___closed__3_init();
     rt::lean_mark_persistent(v);
     CELL.with(|c| *c.get_or_init(|| v))
 }
@@ -11180,6 +11657,10 @@ pub enum CljsoundCoreExpr {
         left: Box<CljsoundCoreExpr>,
         right: Box<CljsoundCoreExpr>,
     },
+    NumericIdentity {
+        multiply: bool,
+        arg: Box<CljsoundCoreExpr>,
+    },
     Conj {
         coll: Box<CljsoundCoreExpr>,
         item: Box<CljsoundCoreExpr>,
@@ -11323,8 +11804,21 @@ impl rt::ToLean for CljsoundCoreExpr {
                 rt::lean_ctor_set(o, 1, rt::ToLean::to_lean((*f2)));
                 o
             }
+            CljsoundCoreExpr::NumericIdentity {
+                multiply: f0,
+                arg: f1,
+            } => {
+                let o = rt::lean_alloc_ctor(15, 1, 0 * core::mem::size_of::<usize>() as u32 + 1);
+                rt::lean_ctor_set_uint8(
+                    o,
+                    1 * core::mem::size_of::<usize>() as u32 + 0,
+                    (f0) as u8,
+                );
+                rt::lean_ctor_set(o, 0, rt::ToLean::to_lean((*f1)));
+                o
+            }
             CljsoundCoreExpr::Conj { coll: f0, item: f1 } => {
-                let o = rt::lean_alloc_ctor(15, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                let o = rt::lean_alloc_ctor(16, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
                 rt::lean_ctor_set(o, 0, rt::ToLean::to_lean((*f0)));
                 rt::lean_ctor_set(o, 1, rt::ToLean::to_lean((*f1)));
                 o
@@ -11334,7 +11828,7 @@ impl rt::ToLean for CljsoundCoreExpr {
                 key: f1,
                 value: f2,
             } => {
-                let o = rt::lean_alloc_ctor(16, 3, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                let o = rt::lean_alloc_ctor(17, 3, 0 * core::mem::size_of::<usize>() as u32 + 0);
                 rt::lean_ctor_set(o, 0, rt::ToLean::to_lean((*f0)));
                 rt::lean_ctor_set(o, 1, rt::ToLean::to_lean((*f1)));
                 rt::lean_ctor_set(o, 2, rt::ToLean::to_lean((*f2)));
@@ -11345,7 +11839,7 @@ impl rt::ToLean for CljsoundCoreExpr {
                 value: f1,
                 body: f2,
             } => {
-                let o = rt::lean_alloc_ctor(17, 3, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                let o = rt::lean_alloc_ctor(18, 3, 0 * core::mem::size_of::<usize>() as u32 + 0);
                 rt::lean_ctor_set(o, 0, rt::ToLean::to_lean(f0));
                 rt::lean_ctor_set(o, 1, rt::ToLean::to_lean((*f1)));
                 rt::lean_ctor_set(o, 2, rt::ToLean::to_lean((*f2)));
@@ -11355,7 +11849,7 @@ impl rt::ToLean for CljsoundCoreExpr {
                 inputs: f0,
                 body: f1,
             } => {
-                let o = rt::lean_alloc_ctor(18, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                let o = rt::lean_alloc_ctor(19, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
                 rt::lean_ctor_set(o, 0, rt::list_to_lean(f0, |v0| rt::ToLean::to_lean(v0)));
                 rt::lean_ctor_set(o, 1, rt::ToLean::to_lean((*f1)));
                 o
@@ -11364,7 +11858,7 @@ impl rt::ToLean for CljsoundCoreExpr {
                 first: f0,
                 rest: f1,
             } => {
-                let o = rt::lean_alloc_ctor(19, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                let o = rt::lean_alloc_ctor(20, 2, 0 * core::mem::size_of::<usize>() as u32 + 0);
                 rt::lean_ctor_set(o, 0, rt::ToLean::to_lean((*f0)));
                 rt::lean_ctor_set(o, 1, rt::ToLean::to_lean((*f1)));
                 o
@@ -11374,19 +11868,19 @@ impl rt::ToLean for CljsoundCoreExpr {
                 yes: f1,
                 no: f2,
             } => {
-                let o = rt::lean_alloc_ctor(20, 3, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                let o = rt::lean_alloc_ctor(21, 3, 0 * core::mem::size_of::<usize>() as u32 + 0);
                 rt::lean_ctor_set(o, 0, rt::ToLean::to_lean((*f0)));
                 rt::lean_ctor_set(o, 1, rt::ToLean::to_lean((*f1)));
                 rt::lean_ctor_set(o, 2, rt::ToLean::to_lean((*f2)));
                 o
             }
             CljsoundCoreExpr::SomeQ { arg: f0 } => {
-                let o = rt::lean_alloc_ctor(21, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                let o = rt::lean_alloc_ctor(22, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
                 rt::lean_ctor_set(o, 0, rt::ToLean::to_lean((*f0)));
                 o
             }
             CljsoundCoreExpr::Inc { arg: f0 } => {
-                let o = rt::lean_alloc_ctor(22, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                let o = rt::lean_alloc_ctor(23, 1, 0 * core::mem::size_of::<usize>() as u32 + 0);
                 rt::lean_ctor_set(o, 0, rt::ToLean::to_lean((*f0)));
                 o
             }
@@ -11395,7 +11889,7 @@ impl rt::ToLean for CljsoundCoreExpr {
                 key: f1,
                 fallback: f2,
             } => {
-                let o = rt::lean_alloc_ctor(23, 3, 0 * core::mem::size_of::<usize>() as u32 + 0);
+                let o = rt::lean_alloc_ctor(24, 3, 0 * core::mem::size_of::<usize>() as u32 + 0);
                 rt::lean_ctor_set(o, 0, rt::ToLean::to_lean((*f0)));
                 rt::lean_ctor_set(o, 1, rt::ToLean::to_lean((*f1)));
                 rt::lean_ctor_set(o, 2, rt::ToLean::to_lean((*f2)));
@@ -11478,7 +11972,16 @@ impl rt::FromLean for CljsoundCoreExpr {
                     rt::lean_ctor_get(o, 1),
                 )),
             },
-            15 => CljsoundCoreExpr::Conj {
+            15 => CljsoundCoreExpr::NumericIdentity {
+                multiply: (rt::lean_ctor_get_uint8(
+                    o,
+                    1 * core::mem::size_of::<usize>() as u32 + 0,
+                )) != 0,
+                arg: Box::new(<CljsoundCoreExpr as rt::FromLean>::from_lean(
+                    rt::lean_ctor_get(o, 0),
+                )),
+            },
+            16 => CljsoundCoreExpr::Conj {
                 coll: Box::new(<CljsoundCoreExpr as rt::FromLean>::from_lean(
                     rt::lean_ctor_get(o, 0),
                 )),
@@ -11486,7 +11989,7 @@ impl rt::FromLean for CljsoundCoreExpr {
                     rt::lean_ctor_get(o, 1),
                 )),
             },
-            16 => CljsoundCoreExpr::Assoc {
+            17 => CljsoundCoreExpr::Assoc {
                 map: Box::new(<CljsoundCoreExpr as rt::FromLean>::from_lean(
                     rt::lean_ctor_get(o, 0),
                 )),
@@ -11497,7 +12000,7 @@ impl rt::FromLean for CljsoundCoreExpr {
                     rt::lean_ctor_get(o, 2),
                 )),
             },
-            17 => CljsoundCoreExpr::LetE {
+            18 => CljsoundCoreExpr::LetE {
                 binder: <CljsoundSpan as rt::FromLean>::from_lean(rt::lean_ctor_get(o, 0)),
                 value: Box::new(<CljsoundCoreExpr as rt::FromLean>::from_lean(
                     rt::lean_ctor_get(o, 1),
@@ -11506,7 +12009,7 @@ impl rt::FromLean for CljsoundCoreExpr {
                     rt::lean_ctor_get(o, 2),
                 )),
             },
-            18 => CljsoundCoreExpr::AssumeInputs {
+            19 => CljsoundCoreExpr::AssumeInputs {
                 inputs: rt::list_from_lean(rt::lean_ctor_get(o, 0), |v0| {
                     <CljsoundTy as rt::FromLean>::from_lean(v0)
                 }),
@@ -11514,7 +12017,7 @@ impl rt::FromLean for CljsoundCoreExpr {
                     rt::lean_ctor_get(o, 1),
                 )),
             },
-            19 => CljsoundCoreExpr::Seq {
+            20 => CljsoundCoreExpr::Seq {
                 first: Box::new(<CljsoundCoreExpr as rt::FromLean>::from_lean(
                     rt::lean_ctor_get(o, 0),
                 )),
@@ -11522,7 +12025,7 @@ impl rt::FromLean for CljsoundCoreExpr {
                     rt::lean_ctor_get(o, 1),
                 )),
             },
-            20 => CljsoundCoreExpr::IfE {
+            21 => CljsoundCoreExpr::IfE {
                 test: Box::new(<CljsoundCoreExpr as rt::FromLean>::from_lean(
                     rt::lean_ctor_get(o, 0),
                 )),
@@ -11533,17 +12036,17 @@ impl rt::FromLean for CljsoundCoreExpr {
                     rt::lean_ctor_get(o, 2),
                 )),
             },
-            21 => CljsoundCoreExpr::SomeQ {
+            22 => CljsoundCoreExpr::SomeQ {
                 arg: Box::new(<CljsoundCoreExpr as rt::FromLean>::from_lean(
                     rt::lean_ctor_get(o, 0),
                 )),
             },
-            22 => CljsoundCoreExpr::Inc {
+            23 => CljsoundCoreExpr::Inc {
                 arg: Box::new(<CljsoundCoreExpr as rt::FromLean>::from_lean(
                     rt::lean_ctor_get(o, 0),
                 )),
             },
-            23 => CljsoundCoreExpr::Get {
+            24 => CljsoundCoreExpr::Get {
                 map: Box::new(<CljsoundCoreExpr as rt::FromLean>::from_lean(
                     rt::lean_ctor_get(o, 0),
                 )),

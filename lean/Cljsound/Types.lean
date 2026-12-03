@@ -37,6 +37,12 @@ def intCoverage : Ty → Coverage
   | .union l r => (intCoverage l).combine (intCoverage r)
   | _ => .none
 
+def numericIdentityCoverage : Ty → Coverage
+  | .never => .empty
+  | .nil | .int64 => .all
+  | .union l r => (numericIdentityCoverage l).combine (numericIdentityCoverage r)
+  | _ => .none
+
 def Coverage.product : Coverage → Coverage → Coverage
   | .empty, _ | _, .empty => .empty
   | .none, _ | _, .none => .none
