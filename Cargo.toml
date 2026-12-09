@@ -2,11 +2,24 @@
 name = "cljsound"
 version = "0.2.0"
 edition = "2024"
-description = "A Clojure type checker and diagnostics language server"
+description = "A Clojure type checker and diagnostics language server with Lean 4 soundness proofs"
 license = "Apache-2.0"
 repository = "https://github.com/conao3/rust-cljsound"
+homepage = "https://github.com/conao3/rust-cljsound"
 readme = "README.md"
-publish = false
+keywords = ["clojure", "type-checker", "static-analysis", "lsp", "malli"]
+categories = ["development-tools", "command-line-utilities"]
+exclude = [
+  "/audit/**",
+  "/docs/**",
+  "/.github/**",
+  "/flake.nix",
+  "/flake.lock",
+  "/Makefile",
+  "/deps.edn",
+  "/rustfmt.toml",
+  "/lean/.lake/**",
+]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }

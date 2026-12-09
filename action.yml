@@ -1,0 +1,87 @@
+name: cljsound
+description: Run cljsound static type checker on Clojure (.clj / .cljc) projects
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  version:
+    description: Release tag to install (for example v0.2.0 or latest)
+    required: false
+    default: latest
+  paths:
+    description: Space-separated files or directories to check
+    required: false
+    default: .
+  mode:
+    description: Diagnostic mode (parallel or standalone)
+    required: false
+    default: parallel
+  output:
+    description: Output format (text, json, or sarif)
+    required: false
+    default: text
+  sarif-file:
+    description: Optional file path to write output (for example cljsound.sarif)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install cljsound
+      shell: bash
+      env:
+        CLJSOUND_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64) target="x86_64-unknown-linux-gnu" ;;
+          Linux-ARM64) target="aarch64-unknown-linux-gnu" ;;
+          macOS-X64) target="x86_64-apple-darwin" ;;
+          macOS-ARM64) target="aarch64-apple-darwin" ;;
+          *)
+            echo "::error::Unsupported platform: ${RUNNER_OS}-${RUNNER_ARCH}"
+            exit 1
+            ;;
+        esac
+        if [[ "$CLJSOUND_VERSION" == "latest" ]]; then
+          base_url="https://github.com/conao3/rust-cljsound/releases/latest/download"
+        else
+          base_url="https://github.com/conao3/rust-cljsound/releases/download/${CLJSOUND_VERSION}"
+        fi
+        archive="cljsound-${target}.tar.gz"
+        workdir="${RUNNER_TEMP}/cljsound-download"
+        bindir="${RUNNER_TEMP}/cljsound-bin"
+        mkdir -p "$workdir" "$bindir"
+        curl -fsSL "${base_url}/${archive}" -o "${workdir}/${archive}"
+        curl -fsSL "${base_url}/SHA256SUMS" -o "${workdir}/SHA256SUMS"
+        (
+          cd "$workdir"
+          grep "  ${archive}\$" SHA256SUMS > archive.sha256
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c archive.sha256
+          else
+            shasum -a 256 -c archive.sha256
+          fi
+        )
+        tar -xzf "${workdir}/${archive}" -C "$bindir"
+        chmod +x "${bindir}/cljsound"
+        echo "$bindir" >> "$GITHUB_PATH"
+
+    - name: Run cljsound check
+      shell: bash
+      env:
+        CLJSOUND_PATHS: ${{ inputs.paths }}
+        CLJSOUND_MODE: ${{ inputs.mode }}
+        CLJSOUND_OUTPUT: ${{ inputs.output }}
+        CLJSOUND_SARIF_FILE: ${{ inputs.sarif-file }}
+      run: |
+        set -euo pipefail
+        read -ra check_paths <<< "$CLJSOUND_PATHS"
+        if [[ -n "$CLJSOUND_SARIF_FILE" ]]; then
+          mkdir -p "$(dirname "$CLJSOUND_SARIF_FILE")"
+          cljsound check "${check_paths[@]}" --mode "$CLJSOUND_MODE" --output "$CLJSOUND_OUTPUT" > "$CLJSOUND_SARIF_FILE"
+        else
+          cljsound check "${check_paths[@]}" --mode "$CLJSOUND_MODE" --output "$CLJSOUND_OUTPUT"
+        fi

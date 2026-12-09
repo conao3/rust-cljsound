@@ -108,9 +108,11 @@ nix profile add github:conao3/rust-cljsound
 
 ### Cargo
 
-Build directly from the checked-in generated Rust sources (no Lean toolchain required):
+Install from crates.io (once published) or directly from Git — both build from the checked-in generated Rust sources without requiring Lean 4 or a JVM:
 
 ```sh
+cargo install cljsound --locked
+# or from Git:
 cargo install --git https://github.com/conao3/rust-cljsound --locked
 ```
 
@@ -134,18 +136,24 @@ cljsound server run-server --mode parallel
 
 ### GitHub Actions (Code Scanning)
 
+Use the composite action directly from this repository:
+
 ```yaml
 name: cljsound
 on: [push, pull_request]
 permissions:
+  contents: read
   security-events: write
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Run cljsound
-        run: cljsound check src --output sarif > cljsound.sarif
+      - uses: conao3/rust-cljsound@master
+        with:
+          paths: src
+          output: sarif
+          sarif-file: cljsound.sarif
       - name: Upload SARIF
         if: always()
         uses: github/codeql-action/upload-sarif@v3
@@ -185,7 +193,9 @@ jobs:
      [(inc (:line position)) (inc (:character position))])
    ```
 
-Supported schemas include `:int`, `:boolean`, `:string`, `:keyword`, `:nil`, `:any`, `[:maybe T]`, `[:or ...]`, `[:enum ...]`, `[:vector T]`, `[:sequential T]`, multi-arity `[:function [:=> ...] ...]`, and both **open** (`[:map ...]`) and **closed** (`[:map {:closed true} ...]`) maps with required or `{:optional true}` keyword fields. Open maps type their declared fields while keeping undeclared keys unchecked (never falsely assuming absence). For same-file contracted functions, `cljsound` also checks call-site arguments against declared parameter schemas and propagates declared return types through `let`, `when-let`/`if-let`/`if-some`/`when-some`, threading pipelines, and core calls. Resulting hovers and diagnostics are labeled `(under the Malli input contract)`.
+Supported schemas include `:int`, `:boolean`, `:string`, `:keyword`, `:nil`, `:any`, `[:maybe T]`, `[:or ...]`, `[:enum ...]`, `[:vector T]`, `[:sequential T]`, multi-arity `[:function [:=> ...] ...]`, and both **open** (`[:map ...]`) and **closed** (`[:map {:closed true} ...]`) maps with required or `{:optional true}` keyword fields. Open maps type their declared fields while keeping undeclared keys unchecked (never falsely assuming absence).
+
+For both same-file and cross-file (`ns` `:require` `:as`, `:refer`, `:rename`, `:refer :all`, and fully qualified `ns/var`) public `defn` contracts, `cljsound check` and the LSP server index workspace contracts across `.clj` / `.cljc` files, check call-site arguments against declared parameter schemas, and propagate declared return types through `let`, `when-let`/`if-let`/`if-some`/`when-some`, threading pipelines, and core calls. In LSP mode, editing a schema in one buffer automatically updates diagnostics in dependent open buffers. Resulting hovers and diagnostics are labeled `(under the Malli input contract)`.
 
 ## Editor integration (LSP)
 
@@ -235,7 +245,7 @@ The Lean theorem applies to the formal model, not arbitrary JVM Clojure executio
 - Tree-sitter and `tree-sitter-clojure`, plus Rust source decoding, CST-to-AST lowering, name resolution, and source-span mapping.
 - `leanfran`'s Rust translation/runtime and Rust/C toolchains.
 - Rust CLI/SARIF/LSP orchestration (file discovery, UTF-16 position conversion, JSON-RPC framing).
-- Written Malli contracts, when present (`cljsound` checks same-file call sites when argument types are known, assumes declared parameter/return contracts, and does not run Malli at runtime).
+- Written Malli contracts, when present (`cljsound` checks same-file and cross-file call sites when argument types are known, assumes declared parameter/return contracts, and does not run Malli at runtime).
 
 ## Development
 
@@ -251,7 +261,9 @@ nix develop --command make check-oracle
 
 ### Release
 
-Dispatch `.github/workflows/release.yml` on `master` to bump `Cargo.toml`/`Cargo.lock`, tag `vX.Y.Z`, build release tarballs across Linux (`x86_64`/`aarch64`) and macOS (`x86_64`/`aarch64`), and publish a GitHub Release with `SHA256SUMS`:
+For the initial crates.io publish, publish from a clean checkout with a short-lived crates.io API token (`LEANFRAN_OFFLINE=1 cargo publish --locked`), then register `conao3/rust-cljsound` and workflow `release.yml` in [crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing).
+
+Dispatch `.github/workflows/release.yml` on `master` to bump `Cargo.toml`/`Cargo.lock`, tag `vX.Y.Z`, publish the crate via OIDC, build release tarballs across Linux (`x86_64`/`aarch64`) and macOS (`x86_64`/`aarch64`), and publish a GitHub Release with `SHA256SUMS`:
 
 ```sh
 gh workflow run release.yml --repo conao3/rust-cljsound --ref master -f version_bump=minor

@@ -78,7 +78,9 @@ jobs:
           read -ra files <<< "$VERSION_FILES"
           git commit -m "Bump version to $VERSION" -- "${files[@]}"
       - name: Verify build and checks
-        run: nix develop --command make check audit check-oracle
+        run: |
+          nix develop --command make check audit check-oracle
+          LEANFRAN_OFFLINE=1 nix develop --command cargo publish --locked --dry-run
       - name: Bundle the version commit
         run: git bundle create "$RUNNER_TEMP/release.bundle" "$GITHUB_SHA..HEAD"
       - uses: actions/upload-artifact@v7.0.2
@@ -163,9 +165,31 @@ jobs:
           name: ${{ env.CRATE }}-${{ matrix.target }}
           path: ${{ env.CRATE }}-${{ matrix.target }}.tar.gz
 
+  publish:
+    name: Publish to crates.io
+    needs: [check, tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: v${{ needs.check.outputs.version }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@v1.0.6
+        id: auth
+      - name: Publish crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          LEANFRAN_OFFLINE: "1"
+        run: cargo publish --locked
+
   github-release:
     name: Create GitHub Release
-    needs: [check, build-binaries]
+    needs: [check, publish, build-binaries]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
