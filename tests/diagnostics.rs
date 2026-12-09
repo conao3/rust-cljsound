@@ -351,6 +351,131 @@ fn malli_attr_map_metadata_and_arrow_schemas_type_destructured_defn() {
 }
 
 #[test]
+fn threading_macros_case_and_defmethod_track_types_and_catch_errors() {
+    // -> and ->>
+    let ok = Document::check("(-> {:a 1} (assoc :b 2) :a inc)".into(), 1).unwrap();
+    assert!(ok.diagnostics(Mode::Standalone).is_empty());
+    assert_eq!(
+        ok.hover(Position {
+            line: 0,
+            character: 0
+        })
+        .unwrap()
+        .contents
+        .value,
+        "Int64"
+    );
+
+    let bad_thread = Document::check("(-> {:a \"s\"} :a inc)".into(), 1).unwrap();
+    assert_eq!(bad_thread.diagnostics(Mode::Parallel).len(), 1);
+    assert_eq!(
+        bad_thread.diagnostics(Mode::Parallel)[0].code,
+        "definite-type-error"
+    );
+
+    let thread_last = Document::check("(->> [1 2 3] count (+ 10))".into(), 1).unwrap();
+    assert!(thread_last.diagnostics(Mode::Standalone).is_empty());
+    assert_eq!(
+        thread_last
+            .hover(Position {
+                line: 0,
+                character: 0
+            })
+            .unwrap()
+            .contents
+            .value,
+        "Int64"
+    );
+
+    // some-> short-circuits nil cleanly and catches non-nil type error
+    let some_nil = Document::check("(some-> {:a {:b nil}} :a :b inc)".into(), 1).unwrap();
+    assert!(some_nil.diagnostics(Mode::Standalone).is_empty());
+
+    let some_bad = Document::check("(some-> {:a {:b \"bad\"}} :a :b inc)".into(), 1).unwrap();
+    assert_eq!(some_bad.diagnostics(Mode::Parallel).len(), 1);
+    assert_eq!(
+        some_bad.diagnostics(Mode::Parallel)[0].code,
+        "definite-type-error"
+    );
+
+    // cond->
+    let cond_ok = Document::check(
+        "(let [flag false] (:n (cond-> {:n 1} flag (assoc :n 2))))".into(),
+        1,
+    )
+    .unwrap();
+    assert!(cond_ok.diagnostics(Mode::Standalone).is_empty());
+    assert_eq!(
+        cond_ok
+            .hover(Position {
+                line: 0,
+                character: 0
+            })
+            .unwrap()
+            .contents
+            .value,
+        "Int64"
+    );
+
+    // case skips compile-time test constants and checks branch bodies
+    let case_doc = Document::check(
+        "(defn f [x] (case x (inc \"not-a-call\") (let [m {:n nil}] (inc (:n m))) 0))".into(),
+        1,
+    )
+    .unwrap();
+    let diags = case_doc.diagnostics(Mode::Parallel);
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].code, "definite-type-error");
+
+    // defmethod checks body with destructured parameters
+    let defmethod_doc = Document::check(
+        "(defmethod handle :pos [{:keys [line]}] (let [m {:n \"bad\"}] (inc (:n m))))".into(),
+        1,
+    )
+    .unwrap();
+    assert_eq!(defmethod_doc.diagnostics(Mode::Parallel).len(), 1);
+}
+
+#[test]
+fn malli_contract_checks_call_sites_and_propagates_return_types() {
+    let source = concat!(
+        "(ns app.core (:require [malli.core :as m]))\n",
+        "(defn position->row-col\n",
+        "  {:malli/schema [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] [:vector :int]]}\n",
+        "  [{:keys [line character]}]\n",
+        "  [(inc line) (inc character)])\n",
+        "(defn find-pos [x] {:line 1})\n",
+        "(m/=> find-pos [:=> [:cat :any] [:maybe [:map [:line :int]]]])\n",
+        "(defn callers [unknown]\n",
+        "  (position->row-col {:line 0 :character 1})\n",
+        "  (position->row-col {:lin 0 :character 1})\n",
+        "  (position->row-col unknown)\n",
+        "  (inc (position->row-col {:line 0 :character 1}))\n",
+        "  (when-let [{:keys [line]} (find-pos unknown)]\n",
+        "    (inc line))\n",
+        "  (let [p (find-pos unknown)]\n",
+        "    (inc (:line p))))",
+    );
+    let doc = Document::check(source.into(), 1).unwrap();
+    let diags = doc.diagnostics(Mode::Parallel);
+    // Expected 3 diagnostics:
+    // 1. Line 9: {:lin 0 :character 1} fails closed map contract on position->row-col
+    // 2. Line 11: (inc (position->row-col ...)) fails because return type is Vector (Int64)
+    // 3. Line 15: (inc (:line p)) fails because p is {:line Int64, ..} | Nil (possible-type-error)
+    assert_eq!(diags.len(), 3, "{diags:?}");
+    assert_eq!(diags[0].range.start.line, 9);
+    assert_eq!(diags[0].code, "definite-type-error");
+    assert!(diags[0].message.contains("`position->row-col` expects"));
+
+    assert_eq!(diags[1].range.start.line, 11);
+    assert_eq!(diags[1].code, "definite-type-error");
+    assert!(diags[1].message.contains("Vector (Int64)"));
+
+    assert_eq!(diags[2].range.start.line, 15);
+    assert_eq!(diags[2].code, "possible-type-error");
+}
+
+#[test]
 fn recur_arguments_are_checked_without_inventing_loop_local_types() {
     let source = "(loop [i 0] (cond (= i 1) 1 :else (recur (inc i) (inc nil))))";
     let doc = Document::check(source.into(), 1).unwrap();

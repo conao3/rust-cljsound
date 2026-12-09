@@ -24,6 +24,14 @@ const CORE: &[&str] = &[
     "or",
     "loop",
     "cond",
+    "case",
+    "->",
+    "->>",
+    "some->",
+    "some->>",
+    "cond->",
+    "cond->>",
+    "defmethod",
     "inc",
     "get",
     "some?",
@@ -54,12 +62,16 @@ pub fn resolve(parsed: &ParsedSource<'_>) -> Vec<Expr> {
         aliases: HashMap::new(),
         malli_refer_arrow: false,
         malli_schemas: HashMap::new(),
+        fn_contracts: HashMap::new(),
     };
     for &form in &top_level {
         resolver.scan_malli_ns(form);
     }
     for &form in &top_level {
         resolver.scan_malli_arrow(form);
+    }
+    for &form in &top_level {
+        resolver.scan_defn_contract(form);
     }
     top_level
         .into_iter()
@@ -77,18 +89,47 @@ struct Resolver<'a> {
     aliases: HashMap<&'a str, &'a str>,
     malli_refer_arrow: bool,
     malli_schemas: HashMap<&'a str, Node<'a>>,
+    fn_contracts: HashMap<&'a str, ContractSpec>,
 }
 
-#[derive(Default)]
+#[derive(Clone)]
+struct ArityContract {
+    inputs_rev: Vec<Option<Ty>>,
+    params: Vec<Option<Ty>>,
+    ret: Option<Ty>,
+}
+
+#[derive(Clone, Default)]
 struct ContractSpec {
-    arities: HashMap<usize, Vec<Option<Ty>>>,
+    arities: HashMap<usize, ArityContract>,
 }
 
 impl ContractSpec {
     fn for_arity(&self, arity: usize) -> Option<Vec<Option<Ty>>> {
-        let inputs = self.arities.get(&arity)?;
-        inputs.iter().any(Option::is_some).then(|| inputs.clone())
+        let ac = self.arities.get(&arity)?;
+        ac.inputs_rev
+            .iter()
+            .any(Option::is_some)
+            .then(|| ac.inputs_rev.clone())
     }
+}
+
+enum BindingFrame {
+    Let {
+        binder: Span,
+        value: Expr,
+    },
+    AssumeCall {
+        call_span: Span,
+        args: Expr,
+        ret: Ty,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum ThreadPos {
+    First,
+    Last,
 }
 
 impl<'a> Resolver<'a> {
@@ -184,6 +225,47 @@ impl<'a> Resolver<'a> {
         }
         if let Some(fn_name) = self.binding(parts[1]) {
             self.malli_schemas.insert(fn_name, parts[2]);
+        }
+    }
+
+    fn scan_defn_contract(&mut self, form: Node<'a>) {
+        if form.kind() != "list_lit" || form.has_error() {
+            return;
+        }
+        let parts = forms(form);
+        let Some((&head, rest)) = parts.split_first() else {
+            return;
+        };
+        let Some("defn" | "defn-" | "clojure.core/defn" | "clojure.core/defn-") = self.symbol(head)
+        else {
+            return;
+        };
+        let Some(&name_node) = rest.first() else {
+            return;
+        };
+        let Some(fn_name) = self.binding(name_node) else {
+            return;
+        };
+        let mut tail = rest.get(1..).unwrap_or_default();
+        if tail.first().is_some_and(|n| n.kind() == "str_lit") {
+            tail = &tail[1..];
+        }
+        let mut attr_map = None;
+        if tail.first().is_some_and(|n| n.kind() == "map_lit") {
+            attr_map = Some(tail[0]);
+            tail = &tail[1..];
+        }
+        let trailing_attr = if tail.first().is_some_and(|n| n.kind() == "list_lit")
+            && tail.last().is_some_and(|n| n.kind() == "map_lit")
+        {
+            tail.last().copied()
+        } else {
+            None
+        };
+        if let Some(spec) =
+            self.defn_contract(form, name_node, Some(fn_name), attr_map, trailing_attr)
+        {
+            self.fn_contracts.insert(fn_name, spec);
         }
     }
 
@@ -499,23 +581,32 @@ impl<'a> Resolver<'a> {
         };
         if let Some(key) = self.keyword(head) {
             return match args {
-                [map] | [map, _] => Expr::Get {
-                    map: Box::new(self.lower(*map, env, depth)),
-                    key: Box::new(Expr::At {
-                        span: span(head),
-                        expr: Box::new(Expr::Kw { name: key.into() }),
-                    }),
-                    fallback: Box::new(
-                        args.get(1)
-                            .map_or(Expr::Nil, |n| self.lower(*n, env, depth)),
-                    ),
-                },
+                [_] | [_, _] => {
+                    self.with_contract_args(span(n), args, env, depth, |exprs| Expr::Get {
+                        map: Box::new(exprs[0].clone()),
+                        key: Box::new(Expr::At {
+                            span: span(head),
+                            expr: Box::new(Expr::Kw { name: key.into() }),
+                        }),
+                        fallback: Box::new(exprs.get(1).cloned().unwrap_or(Expr::Nil)),
+                    })
+                }
                 _ => arity("keyword lookup", args.len()),
             };
         }
         let Some(name) = self.symbol(head) else {
             return unchecked("unresolved-call");
         };
+        if !env.contains(&name)
+            && !name.contains('/')
+            && let Some(spec) = self.fn_contracts.get(name)
+            && let Some(ac) = spec.arities.get(&args.len())
+        {
+            let checked = self.check_contract_args(name, args, ac, env, depth);
+            return Expr::ContractCall {
+                args: Box::new(checked),
+            };
+        }
         let op = if matches!(name, "if" | "do" | "def" | "recur") {
             name
         } else if let Some(core) = name.strip_prefix("clojure.core/") {
@@ -525,51 +616,63 @@ impl<'a> Resolver<'a> {
         } else {
             return unchecked("shadowed-or-unresolved-call");
         };
-        let mut args = args.iter().map(|n| self.lower(*n, env, depth));
-        match (op, name, nodes.len() - 1) {
-            ("if", "if", 2 | 3) => Expr::IfE {
-                test: Box::new(args.next().unwrap()),
-                yes: Box::new(args.next().unwrap()),
-                no: Box::new(args.next().unwrap_or(Expr::Nil)),
-            },
-            ("inc", _, 1) => Expr::Inc {
-                arg: Box::new(args.next().unwrap()),
-            },
-            ("some?", _, 1) => Expr::SomeQ {
-                arg: Box::new(args.next().unwrap()),
-            },
-            ("first" | "rest" | "next" | "count", _, 1) => Expr::Collection {
-                op: match op {
+        let arg_nodes = &nodes[1..];
+        match (op, name, arg_nodes.len()) {
+            ("if", "if", 2 | 3) => {
+                let mut lowered = arg_nodes.iter().map(|n| self.lower(*n, env, depth));
+                Expr::IfE {
+                    test: Box::new(lowered.next().unwrap()),
+                    yes: Box::new(lowered.next().unwrap()),
+                    no: Box::new(lowered.next().unwrap_or(Expr::Nil)),
+                }
+            }
+            ("inc", _, 1) => {
+                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::Inc {
+                    arg: Box::new(exprs[0].clone()),
+                })
+            }
+            ("some?", _, 1) => {
+                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::SomeQ {
+                    arg: Box::new(exprs[0].clone()),
+                })
+            }
+            ("first" | "rest" | "next" | "count", _, 1) => {
+                let col_op = match op {
                     "first" => CollectionOp::First,
                     "rest" => CollectionOp::Rest,
                     "next" => CollectionOp::Next,
                     _ => CollectionOp::Count,
-                },
-                arg: Box::new(args.next().unwrap()),
-            },
-            ("get", _, 2 | 3) => Expr::Get {
-                map: Box::new(args.next().unwrap()),
-                key: Box::new(args.next().unwrap()),
-                fallback: Box::new(args.next().unwrap_or(Expr::Nil)),
-            },
+                };
+                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::Collection {
+                    op: col_op,
+                    arg: Box::new(exprs[0].clone()),
+                })
+            }
+            ("get", _, 2 | 3) => {
+                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::Get {
+                    map: Box::new(exprs[0].clone()),
+                    key: Box::new(exprs[1].clone()),
+                    fallback: Box::new(exprs.get(2).cloned().unwrap_or(Expr::Nil)),
+                })
+            }
             ("inc" | "some?" | "get" | "first" | "rest" | "next" | "count", _, n) => arity(op, n),
             ("+" | "-" | "*" | "<" | "<=" | ">" | ">=" | "==", _, _) => {
-                self.numeric(op, span(head), &nodes[1..], env, depth)
+                self.numeric(op, span(n), span(head), arg_nodes, env, depth)
             }
             ("conj", _, 0) => Expr::EmptyVector,
-            ("conj", _, 1) => args.next().unwrap(),
-            ("conj", _, 2) => conj(args.next().unwrap(), args.next().unwrap()),
-            ("conj", _, _) => self.eager(&nodes[1..], env, depth, |mut vars| {
+            ("conj", _, 1) => self.lower(arg_nodes[0], env, depth),
+            ("conj", _, 2) => self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| {
+                conj(exprs[0].clone(), exprs[1].clone())
+            }),
+            ("conj", _, _) => self.eager(arg_nodes, env, depth, |mut vars| {
                 let first = vars.next().unwrap();
                 vars.fold(first, conj)
             }),
-            ("assoc", _, 0..=2) => arity(op, nodes.len() - 1),
-            ("assoc", _, 3) => assoc(
-                args.next().unwrap(),
-                args.next().unwrap(),
-                args.next().unwrap(),
-            ),
-            ("assoc", _, n) if n % 2 == 1 => self.eager(&nodes[1..], env, depth, |mut vars| {
+            ("assoc", _, 0..=2) => arity(op, arg_nodes.len()),
+            ("assoc", _, 3) => self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| {
+                assoc(exprs[0].clone(), exprs[1].clone(), exprs[2].clone())
+            }),
+            ("assoc", _, n) if n % 2 == 1 => self.eager(arg_nodes, env, depth, |mut vars| {
                 let mut map = vars.next().unwrap();
                 while let Some(key) = vars.next() {
                     map = assoc(map, key, vars.next().unwrap());
@@ -577,7 +680,14 @@ impl<'a> Resolver<'a> {
                 map
             }),
             ("assoc", _, _) => unchecked("assoc-unpaired-key"),
-            ("let", _, _) => self.let_form(&nodes[1..], env, depth),
+            ("->", _, _) => self.thread(arg_nodes, ThreadPos::First, env, depth),
+            ("->>", _, _) => self.thread(arg_nodes, ThreadPos::Last, env, depth),
+            ("some->", _, _) => self.some_thread(arg_nodes, ThreadPos::First, env, depth),
+            ("some->>", _, _) => self.some_thread(arg_nodes, ThreadPos::Last, env, depth),
+            ("cond->", _, _) => self.cond_thread(arg_nodes, ThreadPos::First, env, depth),
+            ("cond->>", _, _) => self.cond_thread(arg_nodes, ThreadPos::Last, env, depth),
+            ("case", _, _) => self.case_form(arg_nodes, env, depth),
+            ("let", _, _) => self.let_form(arg_nodes, env, depth),
             ("when", _, 1..) => Expr::IfE {
                 test: Box::new(self.lower(nodes[1], env, depth)),
                 yes: Box::new(self.body(&nodes[2..], env, depth)),
@@ -600,22 +710,23 @@ impl<'a> Resolver<'a> {
                 no: Box::new(self.lower(nodes[2], env, depth)),
             },
             ("if-not", _, _) => unchecked("invalid-if-not"),
-            ("and", _, _) => self.logical(true, &nodes[1..], env, depth),
-            ("or", _, _) => self.logical(false, &nodes[1..], env, depth),
+            ("and", _, _) => self.logical(true, arg_nodes, env, depth),
+            ("or", _, _) => self.logical(false, arg_nodes, env, depth),
             ("when-let" | "when-some" | "if-let" | "if-some", _, _) => {
-                self.binding_conditional(op, &nodes[1..], env, depth)
+                self.binding_conditional(op, arg_nodes, env, depth)
             }
-            ("loop", _, _) => self.loop_form(&nodes[1..], env, depth),
-            ("cond", _, _) => self.cond(&nodes[1..], env, depth),
+            ("loop", _, _) => self.loop_form(arg_nodes, env, depth),
+            ("cond", _, _) => self.cond(arg_nodes, env, depth),
             ("recur", "recur", _) => Expr::Seq {
                 first: Box::new(unchecked("recur")),
-                rest: Box::new(self.body(&nodes[1..], env, depth)),
+                rest: Box::new(self.body(arg_nodes, env, depth)),
             },
-            ("do", "do", _) => self.body(&nodes[1..], env, depth),
+            ("do", "do", _) => self.body(arg_nodes, env, depth),
             ("def", "def", 2) if depth == 1 && self.binding(nodes[1]).is_some() => {
                 inspect(self.lower(nodes[2], env, depth))
             }
-            ("defn" | "defn-", _, _) if depth == 1 => self.defn(&nodes[1..], env, depth, n),
+            ("defn" | "defn-", _, _) if depth == 1 => self.defn(arg_nodes, env, depth, n),
+            ("defmethod", _, _) if depth == 1 => self.defmethod(arg_nodes, env, depth),
             _ => unchecked("unsupported-call"),
         }
     }
@@ -698,6 +809,7 @@ impl<'a> Resolver<'a> {
     fn numeric(
         &self,
         name: &str,
+        call_span: Span,
         operator: Span,
         nodes: &[Node<'_>],
         env: &mut Vec<&'a str>,
@@ -720,20 +832,22 @@ impl<'a> Resolver<'a> {
         match nodes {
             [] if matches!(name, "+" | "*") => identity,
             [] => arity(name, 0),
-            [arg] if name == "-" => number(op, identity, self.lower(*arg, env, depth)),
-            [arg] if arithmetic => Expr::NumericIdentity {
-                multiply: name == "*",
-                arg: Box::new(self.lower(*arg, env, depth)),
-            },
+            [_] if name == "-" => self.with_contract_args(call_span, nodes, env, depth, |exprs| {
+                number(op, identity.clone(), exprs[0].clone())
+            }),
+            [_] if arithmetic => self.with_contract_args(call_span, nodes, env, depth, |exprs| {
+                Expr::NumericIdentity {
+                    multiply: name == "*",
+                    arg: Box::new(exprs[0].clone()),
+                }
+            }),
             [arg] => Expr::Seq {
                 first: Box::new(self.lower(*arg, env, depth)),
                 rest: Box::new(Expr::Bool { value: true }),
             },
-            [left, right] => number(
-                op,
-                self.lower(*left, env, depth),
-                self.lower(*right, env, depth),
-            ),
+            [_, _] => self.with_contract_args(call_span, nodes, env, depth, |exprs| {
+                number(op, exprs[0].clone(), exprs[1].clone())
+            }),
             _ => self.eager(nodes, env, depth, |mut vars| {
                 let checked = |left, right| Expr::At {
                     span: operator.clone(),
@@ -763,6 +877,607 @@ impl<'a> Resolver<'a> {
                 result
             }),
         }
+    }
+
+    fn check_contract_args(
+        &self,
+        callee: &str,
+        arg_nodes: &[Node<'_>],
+        ac: &ArityContract,
+        env: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Expr {
+        let mut checked = Vec::with_capacity(arg_nodes.len());
+        for (&arg_node, expected_opt) in arg_nodes.iter().zip(&ac.params) {
+            let lowered = self.lower(arg_node, env, depth);
+            let expr = if let Some(expected) = expected_opt {
+                Expr::At {
+                    span: span(arg_node),
+                    expr: Box::new(Expr::CheckArg {
+                        callee: callee.into(),
+                        expected: expected.clone(),
+                        arg: Box::new(lowered),
+                    }),
+                }
+            } else {
+                lowered
+            };
+            checked.push(expr);
+        }
+        seq_exprs(checked)
+    }
+
+    fn try_lower_contract_call(
+        &self,
+        node: Node<'_>,
+        env: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Option<(Span, Expr, Ty)> {
+        if depth >= MAX_DEPTH || node.kind() != "list_lit" || node.has_error() {
+            return None;
+        }
+        let nodes = forms(node);
+        if has_splice(&nodes) {
+            return None;
+        }
+        let (&head, args) = nodes.split_first()?;
+        let name = self.symbol(head)?;
+        if env.contains(&name) || name.contains('/') {
+            return None;
+        }
+        let spec = self.fn_contracts.get(name)?;
+        let ac = spec.arities.get(&args.len())?;
+        let ret = ac.ret.clone()?;
+        let checked = self.check_contract_args(name, args, ac, env, depth + 1);
+        Some((span(node), checked, ret))
+    }
+
+    fn is_contract_call_with_ret(&self, node: Node<'_>, env: &[&'a str]) -> bool {
+        if node.kind() != "list_lit" || node.has_error() {
+            return false;
+        }
+        let nodes = forms(node);
+        if has_splice(&nodes) {
+            return false;
+        }
+        let Some((&head, args)) = nodes.split_first() else {
+            return false;
+        };
+        let Some(name) = self.symbol(head) else {
+            return false;
+        };
+        !env.contains(&name)
+            && !name.contains('/')
+            && self
+                .fn_contracts
+                .get(name)
+                .and_then(|spec| spec.arities.get(&args.len()))
+                .is_some_and(|ac| ac.ret.is_some())
+    }
+
+    fn with_contract_args(
+        &self,
+        call_span: Span,
+        arg_nodes: &[Node<'_>],
+        env: &mut Vec<&'a str>,
+        depth: usize,
+        build: impl FnOnce(&[Expr]) -> Expr,
+    ) -> Expr {
+        if !arg_nodes
+            .iter()
+            .any(|&node| self.is_contract_call_with_ret(node, env))
+        {
+            let exprs: Vec<_> = arg_nodes
+                .iter()
+                .map(|&n| self.lower(n, env, depth))
+                .collect();
+            return build(&exprs);
+        }
+        let start = env.len();
+        let mut frames = Vec::with_capacity(arg_nodes.len());
+        let mut slots = Vec::with_capacity(arg_nodes.len());
+        for &node in arg_nodes {
+            if let Some((arg_call_span, args, ret)) = self.try_lower_contract_call(node, env, depth)
+            {
+                let slot = env.len();
+                frames.push(BindingFrame::AssumeCall {
+                    call_span: arg_call_span,
+                    args,
+                    ret,
+                });
+                env.push("");
+                slots.push((slot, true));
+            } else {
+                let lowered = self.lower(node, env, depth);
+                let contextual = context_arg(lowered.clone());
+                let slot = env.len();
+                frames.push(BindingFrame::Let {
+                    binder: synthetic_span(),
+                    value: lowered,
+                });
+                env.push("");
+                slots.push((slot, contextual));
+            }
+        }
+        let vars: Vec<_> = slots
+            .into_iter()
+            .map(|(slot, contextual)| with_source_context(var_at(env, slot), contextual))
+            .collect();
+        let expr = Expr::At {
+            span: call_span,
+            expr: Box::new(build(&vars)),
+        };
+        env.truncate(start);
+        fold_frames(frames, expr)
+    }
+
+    fn lower_threaded_step(
+        &self,
+        step: Node<'_>,
+        acc_idx: usize,
+        acc_contextual: bool,
+        pos: ThreadPos,
+        env: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> (Expr, Option<(Span, Expr, Ty)>) {
+        let acc = with_source_context(var_at(env, acc_idx), acc_contextual);
+        let (head, extra): (Node<'_>, Vec<Node<'_>>) =
+            if step.kind() == "list_lit" && !step.has_error() {
+                let parts = forms(step);
+                if has_splice(&parts) {
+                    return (
+                        Expr::At {
+                            span: span(step),
+                            expr: Box::new(unchecked("reader-conditional")),
+                        },
+                        None,
+                    );
+                }
+                let Some((&h, rest)) = parts.split_first() else {
+                    return (
+                        Expr::At {
+                            span: span(step),
+                            expr: Box::new(unchecked("unsupported-empty-list")),
+                        },
+                        None,
+                    );
+                };
+                (h, rest.to_vec())
+            } else {
+                (step, Vec::new())
+            };
+        if let Some(key) = self.keyword(head) {
+            let expr = match extra.as_slice() {
+                [] => Expr::Get {
+                    map: Box::new(acc),
+                    key: Box::new(Expr::At {
+                        span: span(head),
+                        expr: Box::new(Expr::Kw { name: key.into() }),
+                    }),
+                    fallback: Box::new(Expr::Nil),
+                },
+                [other] => {
+                    let (map, fallback) = match pos {
+                        ThreadPos::First => (acc, self.lower(*other, env, depth)),
+                        ThreadPos::Last => (self.lower(*other, env, depth), acc),
+                    };
+                    Expr::Get {
+                        map: Box::new(map),
+                        key: Box::new(Expr::At {
+                            span: span(head),
+                            expr: Box::new(Expr::Kw { name: key.into() }),
+                        }),
+                        fallback: Box::new(fallback),
+                    }
+                }
+                _ => arity("keyword lookup", extra.len() + 1),
+            };
+            return (
+                Expr::At {
+                    span: span(step),
+                    expr: Box::new(expr),
+                },
+                None,
+            );
+        }
+        let Some(name) = self.symbol(head) else {
+            return (
+                Expr::At {
+                    span: span(step),
+                    expr: Box::new(unchecked("unresolved-call")),
+                },
+                None,
+            );
+        };
+        let total_args = extra.len() + 1;
+        if !env.contains(&name)
+            && !name.contains('/')
+            && let Some(spec) = self.fn_contracts.get(name)
+            && let Some(ac) = spec.arities.get(&total_args)
+        {
+            let mut arg_exprs: Vec<(Span, Expr)> = Vec::with_capacity(total_args);
+            if matches!(pos, ThreadPos::First) {
+                arg_exprs.push((span(step), acc.clone()));
+            }
+            for &node in &extra {
+                arg_exprs.push((span(node), self.lower(node, env, depth)));
+            }
+            if matches!(pos, ThreadPos::Last) {
+                arg_exprs.push((span(step), acc));
+            }
+            let checked = seq_exprs(
+                arg_exprs
+                    .into_iter()
+                    .zip(&ac.params)
+                    .map(|((arg_span, arg_expr), expected_opt)| {
+                        if let Some(expected) = expected_opt {
+                            Expr::At {
+                                span: arg_span,
+                                expr: Box::new(Expr::CheckArg {
+                                    callee: name.into(),
+                                    expected: expected.clone(),
+                                    arg: Box::new(arg_expr),
+                                }),
+                            }
+                        } else {
+                            arg_expr
+                        }
+                    })
+                    .collect(),
+            );
+            let call_span = span(step);
+            if let Some(ret) = ac.ret.clone() {
+                return (
+                    Expr::At {
+                        span: call_span.clone(),
+                        expr: Box::new(Expr::ContractCall {
+                            args: Box::new(checked.clone()),
+                        }),
+                    },
+                    Some((call_span, checked, ret)),
+                );
+            }
+            return (
+                Expr::At {
+                    span: call_span,
+                    expr: Box::new(Expr::ContractCall {
+                        args: Box::new(checked),
+                    }),
+                },
+                None,
+            );
+        }
+        let op = if let Some(core) = name.strip_prefix("clojure.core/") {
+            core
+        } else if !self.all_excluded && !self.excluded.contains(name) && !env.contains(&name) {
+            name
+        } else {
+            return (
+                Expr::At {
+                    span: span(step),
+                    expr: Box::new(unchecked("shadowed-or-unresolved-call")),
+                },
+                None,
+            );
+        };
+        let mut all_exprs = Vec::with_capacity(total_args);
+        if matches!(pos, ThreadPos::First) {
+            all_exprs.push(acc.clone());
+        }
+        for &node in &extra {
+            all_exprs.push(self.lower(node, env, depth));
+        }
+        if matches!(pos, ThreadPos::Last) {
+            all_exprs.push(acc);
+        }
+        let body = match (op, all_exprs.len()) {
+            ("inc", 1) => Expr::Inc {
+                arg: Box::new(all_exprs.pop().unwrap()),
+            },
+            ("some?", 1) => Expr::SomeQ {
+                arg: Box::new(all_exprs.pop().unwrap()),
+            },
+            ("first" | "rest" | "next" | "count", 1) => Expr::Collection {
+                op: match op {
+                    "first" => CollectionOp::First,
+                    "rest" => CollectionOp::Rest,
+                    "next" => CollectionOp::Next,
+                    _ => CollectionOp::Count,
+                },
+                arg: Box::new(all_exprs.pop().unwrap()),
+            },
+            ("get", 2 | 3) => {
+                let mut iter = all_exprs.into_iter();
+                Expr::Get {
+                    map: Box::new(iter.next().unwrap()),
+                    key: Box::new(iter.next().unwrap()),
+                    fallback: Box::new(iter.next().unwrap_or(Expr::Nil)),
+                }
+            }
+            ("inc" | "some?" | "get" | "first" | "rest" | "next" | "count", n) => arity(op, n),
+            ("conj", 1) => all_exprs.pop().unwrap(),
+            ("conj", _) => {
+                let mut iter = all_exprs.into_iter();
+                let first = iter.next().unwrap();
+                iter.fold(first, conj)
+            }
+            ("assoc", 0..=2) => arity(op, all_exprs.len()),
+            ("assoc", n) if n % 2 == 1 => {
+                let mut iter = all_exprs.into_iter();
+                let mut map = iter.next().unwrap();
+                while let Some(key) = iter.next() {
+                    map = assoc(map, key, iter.next().unwrap());
+                }
+                map
+            }
+            ("assoc", _) => unchecked("assoc-unpaired-key"),
+            ("+" | "-" | "*" | "<" | "<=" | ">" | ">=" | "==", _) => {
+                lower_numeric_exprs(op, span(head), all_exprs)
+            }
+            _ => unchecked("unsupported-call"),
+        };
+        (
+            Expr::At {
+                span: span(step),
+                expr: Box::new(body),
+            },
+            None,
+        )
+    }
+
+    fn thread(
+        &self,
+        nodes: &[Node<'_>],
+        pos: ThreadPos,
+        env: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Expr {
+        let Some((&init, steps)) = nodes.split_first() else {
+            return unchecked("invalid-threading");
+        };
+        if steps.len() > MAX_SEQUENCE {
+            return unchecked("argument-limit");
+        }
+        if steps.is_empty() {
+            return self.lower(init, env, depth);
+        }
+        let start = env.len();
+        let mut frames = Vec::with_capacity(steps.len());
+        let mut acc_idx = env.len();
+        let mut acc_contextual;
+        if let Some((call_span, args, ret)) = self.try_lower_contract_call(init, env, depth) {
+            frames.push(BindingFrame::AssumeCall {
+                call_span,
+                args,
+                ret,
+            });
+            env.push("");
+            acc_contextual = true;
+        } else {
+            let init_expr = self.lower(init, env, depth);
+            acc_contextual = context_arg(init_expr.clone());
+            frames.push(BindingFrame::Let {
+                binder: synthetic_span(),
+                value: init_expr,
+            });
+            env.push("");
+        }
+        let last_i = steps.len() - 1;
+        let mut final_expr = Expr::Nil;
+        for (i, &step) in steps.iter().enumerate() {
+            let (step_expr, contract_info) =
+                self.lower_threaded_step(step, acc_idx, acc_contextual, pos, env, depth);
+            if i == last_i {
+                final_expr = step_expr;
+            } else if let Some((call_span, args, ret)) = contract_info {
+                acc_idx = env.len();
+                frames.push(BindingFrame::AssumeCall {
+                    call_span,
+                    args,
+                    ret,
+                });
+                env.push("");
+                acc_contextual = true;
+            } else {
+                acc_contextual = acc_contextual || context_arg(step_expr.clone());
+                acc_idx = env.len();
+                frames.push(BindingFrame::Let {
+                    binder: synthetic_span(),
+                    value: step_expr,
+                });
+                env.push("");
+            }
+        }
+        env.truncate(start);
+        fold_frames(frames, final_expr)
+    }
+
+    fn some_thread(
+        &self,
+        nodes: &[Node<'_>],
+        pos: ThreadPos,
+        env: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Expr {
+        let Some((&init, steps)) = nodes.split_first() else {
+            return unchecked("invalid-threading");
+        };
+        if steps.len() > MAX_SEQUENCE {
+            return unchecked("argument-limit");
+        }
+        if steps.is_empty() {
+            return self.lower(init, env, depth);
+        }
+        let start = env.len();
+        let mut frames = Vec::with_capacity(steps.len());
+        let mut acc_idx = env.len();
+        if let Some((call_span, args, ret)) = self.try_lower_contract_call(init, env, depth) {
+            frames.push(BindingFrame::AssumeCall {
+                call_span,
+                args,
+                ret,
+            });
+            env.push("");
+        } else {
+            let init_expr = self.lower(init, env, depth);
+            frames.push(BindingFrame::Let {
+                binder: synthetic_span(),
+                value: init_expr,
+            });
+            env.push("");
+        }
+        let last_i = steps.len() - 1;
+        let mut final_expr = Expr::Nil;
+        for (i, &step) in steps.iter().enumerate() {
+            let (step_expr, contract_info) =
+                self.lower_threaded_step(step, acc_idx, true, pos, env, depth);
+            let guarded = Expr::IfE {
+                test: Box::new(Expr::SomeQ {
+                    arg: Box::new(var_at(env, acc_idx)),
+                }),
+                yes: Box::new(step_expr),
+                no: Box::new(Expr::Nil),
+            };
+            if i == last_i {
+                final_expr = guarded;
+            } else if let Some((call_span, args, ret)) = contract_info {
+                let nullable_ret = join_ty(ret, Ty::Nil);
+                let prev_idx = acc_idx;
+                acc_idx = env.len();
+                frames.push(BindingFrame::AssumeCall {
+                    call_span,
+                    args: Expr::IfE {
+                        test: Box::new(Expr::SomeQ {
+                            arg: Box::new(var_at(env, prev_idx)),
+                        }),
+                        yes: Box::new(args),
+                        no: Box::new(Expr::Nil),
+                    },
+                    ret: nullable_ret,
+                });
+                env.push("");
+            } else {
+                acc_idx = env.len();
+                frames.push(BindingFrame::Let {
+                    binder: synthetic_span(),
+                    value: guarded,
+                });
+                env.push("");
+            }
+        }
+        env.truncate(start);
+        fold_frames(frames, final_expr)
+    }
+
+    fn cond_thread(
+        &self,
+        nodes: &[Node<'_>],
+        pos: ThreadPos,
+        env: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Expr {
+        let Some((&init, rest)) = nodes.split_first() else {
+            return unchecked("invalid-threading");
+        };
+        let (pairs, remainder) = rest.as_chunks::<2>();
+        if !remainder.is_empty() || pairs.len() > MAX_SEQUENCE {
+            return unchecked("invalid-threading");
+        }
+        if pairs.is_empty() {
+            return self.lower(init, env, depth);
+        }
+        let start = env.len();
+        let mut frames = Vec::with_capacity(pairs.len());
+        let mut acc_idx = env.len();
+        if let Some((call_span, args, ret)) = self.try_lower_contract_call(init, env, depth) {
+            frames.push(BindingFrame::AssumeCall {
+                call_span,
+                args,
+                ret,
+            });
+            env.push("");
+        } else {
+            let init_expr = self.lower(init, env, depth);
+            frames.push(BindingFrame::Let {
+                binder: synthetic_span(),
+                value: init_expr,
+            });
+            env.push("");
+        }
+        let last_i = pairs.len() - 1;
+        let mut final_expr = Expr::Nil;
+        for (i, &[test, step]) in pairs.iter().enumerate() {
+            let test_expr = self.lower(test, env, depth);
+            let (step_expr, _) = self.lower_threaded_step(step, acc_idx, true, pos, env, depth);
+            let branched = Expr::IfE {
+                test: Box::new(test_expr),
+                yes: Box::new(step_expr),
+                no: Box::new(var_at(env, acc_idx)),
+            };
+            if i == last_i {
+                final_expr = branched;
+            } else {
+                acc_idx = env.len();
+                frames.push(BindingFrame::Let {
+                    binder: synthetic_span(),
+                    value: branched,
+                });
+                env.push("");
+            }
+        }
+        env.truncate(start);
+        fold_frames(frames, final_expr)
+    }
+
+    fn case_form(&self, nodes: &[Node<'_>], env: &mut Vec<&'a str>, depth: usize) -> Expr {
+        let Some((&target, clauses)) = nodes.split_first() else {
+            return unchecked("invalid-case");
+        };
+        if clauses.is_empty() || clauses.len() > 2 * MAX_SEQUENCE {
+            return unchecked("invalid-case");
+        }
+        let (pairs, remainder) = clauses.as_chunks::<2>();
+        let mut exprs = Vec::with_capacity(pairs.len() + remainder.len() + 2);
+        exprs.push(unchecked("case"));
+        exprs.push(self.lower(target, env, depth));
+        for &[_, result] in pairs {
+            exprs.push(self.lower(result, env, depth));
+        }
+        if let Some(&default) = remainder.first() {
+            exprs.push(self.lower(default, env, depth));
+        }
+        seq_exprs(exprs)
+    }
+
+    fn defmethod(&self, nodes: &[Node<'_>], env: &mut Vec<&'a str>, depth: usize) -> Expr {
+        let mut tail = nodes.get(2..).unwrap_or_default();
+        if tail.first().is_some_and(|node| node.kind() == "sym_lit") {
+            tail = &tail[1..];
+        }
+        let Some((&first, rest)) = tail.split_first() else {
+            return unchecked("unsupported-defmethod");
+        };
+        if first.kind() == "vec_lit" {
+            return self.lower_defn_arity(first, rest, None, env, depth);
+        }
+        if first.kind() != "list_lit" || tail.len() > MAX_SEQUENCE {
+            return unchecked("unsupported-defmethod");
+        }
+        if tail.iter().any(|node| node.kind() != "list_lit") {
+            return unchecked("unsupported-defmethod");
+        }
+        let mut lowered = Vec::with_capacity(tail.len());
+        for &clause in tail {
+            let parts = forms(clause);
+            let Some((&params, body)) = parts.split_first() else {
+                return unchecked("unsupported-defmethod");
+            };
+            if params.kind() != "vec_lit" {
+                return unchecked("unsupported-defmethod");
+            }
+            lowered.push(self.lower_defn_arity(params, body, None, env, depth));
+        }
+        seq_exprs(lowered)
     }
 
     fn logical(
@@ -1091,7 +1806,12 @@ impl<'a> Resolver<'a> {
             return unchecked("invalid-binding-conditional");
         };
         let name = self.binding(*binder);
-        let value = self.lower(*init, env, depth);
+        let contract_init = self.try_lower_contract_call(*init, env, depth);
+        let value = if contract_init.is_none() {
+            Some(self.lower(*init, env, depth))
+        } else {
+            None
+        };
         let start = env.len();
         env.push(name.unwrap_or(""));
         let mut dest_bindings = Vec::new();
@@ -1142,18 +1862,28 @@ impl<'a> Resolver<'a> {
         } else {
             test
         };
-        Expr::LetE {
-            binder: if name.is_some() {
-                span(*binder)
-            } else {
-                synthetic_span()
-            },
-            value: Box::new(value),
-            body: Box::new(Expr::IfE {
-                test: Box::new(test),
-                yes: Box::new(yes),
-                no: Box::new(no),
-            }),
+        let body = Expr::IfE {
+            test: Box::new(test),
+            yes: Box::new(yes),
+            no: Box::new(no),
+        };
+        if let Some((call_span, args, ret)) = contract_init {
+            Expr::AssumeCall {
+                call_span,
+                args: Box::new(args),
+                ret,
+                body: Box::new(body),
+            }
+        } else {
+            Expr::LetE {
+                binder: if name.is_some() {
+                    span(*binder)
+                } else {
+                    synthetic_span()
+                },
+                value: Box::new(value.unwrap()),
+                body: Box::new(body),
+            }
         }
     }
 
@@ -1235,14 +1965,48 @@ impl<'a> Resolver<'a> {
             return unchecked("invalid-let-bindings");
         }
         let start = env.len();
-        let mut lowered_bindings = Vec::new();
+        let mut frames = Vec::new();
         for &[binder, init] in pairs {
+            if let Some((call_span, args, ret)) = self.try_lower_contract_call(init, env, depth) {
+                let slot = env.len();
+                frames.push(BindingFrame::AssumeCall {
+                    call_span,
+                    args,
+                    ret,
+                });
+                env.push("");
+                let mut dest = Vec::new();
+                let before_env = env.len();
+                if !self.push_destructure(binder, var_at(env, slot), env, &mut dest, depth) {
+                    env.truncate(before_env);
+                    dest.clear();
+                    let mut fallback_names = Vec::new();
+                    if self
+                        .binding_names(binder, &mut fallback_names, depth)
+                        .is_none()
+                    {
+                        env.truncate(start);
+                        return unchecked("unsupported-destructuring");
+                    }
+                    for local in fallback_names {
+                        dest.push((synthetic_span(), unchecked("destructured-local")));
+                        env.push(local);
+                    }
+                }
+                for (b, v) in dest {
+                    frames.push(BindingFrame::Let {
+                        binder: b,
+                        value: v,
+                    });
+                }
+                continue;
+            }
             let lowered_init = self.lower(init, env, depth);
             let before_env = env.len();
-            let before_bindings = lowered_bindings.len();
-            if !self.push_destructure(binder, lowered_init, env, &mut lowered_bindings, depth) {
+            let mut dest = Vec::new();
+            if !self.push_destructure(binder, lowered_init, env, &mut dest, depth) {
                 env.truncate(before_env);
-                lowered_bindings.truncate(before_bindings);
+                dest.clear();
                 let mut fallback_names = Vec::new();
                 if self
                     .binding_names(binder, &mut fallback_names, depth)
@@ -1251,17 +2015,30 @@ impl<'a> Resolver<'a> {
                     env.truncate(start);
                     return unchecked("unsupported-destructuring");
                 }
-                lowered_bindings.push((synthetic_span(), self.lower(init, env, depth)));
+                frames.push(BindingFrame::Let {
+                    binder: synthetic_span(),
+                    value: self.lower(init, env, depth),
+                });
                 env.push("");
                 for local in fallback_names {
-                    lowered_bindings.push((synthetic_span(), unchecked("destructured-local")));
+                    frames.push(BindingFrame::Let {
+                        binder: synthetic_span(),
+                        value: unchecked("destructured-local"),
+                    });
                     env.push(local);
+                }
+            } else {
+                for (b, v) in dest {
+                    frames.push(BindingFrame::Let {
+                        binder: b,
+                        value: v,
+                    });
                 }
             }
         }
         let body = self.body(body, env, depth);
         env.truncate(start);
-        fold_lets(lowered_bindings, body)
+        fold_frames(frames, body)
     }
 
     fn defn(
@@ -1520,6 +2297,103 @@ fn fold_lets(bindings: Vec<(Span, Expr)>, body: Expr) -> Expr {
         })
 }
 
+fn fold_frames(frames: Vec<BindingFrame>, body: Expr) -> Expr {
+    frames
+        .into_iter()
+        .rev()
+        .fold(body, |body, frame| match frame {
+            BindingFrame::Let { binder, value } => Expr::LetE {
+                binder,
+                value: Box::new(value),
+                body: Box::new(body),
+            },
+            BindingFrame::AssumeCall {
+                call_span,
+                args,
+                ret,
+            } => Expr::AssumeCall {
+                call_span,
+                args: Box::new(args),
+                ret,
+                body: Box::new(body),
+            },
+        })
+}
+
+fn seq_exprs(exprs: Vec<Expr>) -> Expr {
+    let mut iter = exprs.into_iter().rev();
+    let tail = iter.next().unwrap_or(Expr::Nil);
+    iter.fold(tail, |rest, first| Expr::Seq {
+        first: Box::new(first),
+        rest: Box::new(rest),
+    })
+}
+
+fn lower_numeric_exprs(name: &str, operator: Span, mut exprs: Vec<Expr>) -> Expr {
+    let op = match name {
+        "+" => NumericOp::Add,
+        "-" => NumericOp::Sub,
+        "*" => NumericOp::Mul,
+        "<" => NumericOp::Lt,
+        "<=" => NumericOp::Le,
+        ">" => NumericOp::Gt,
+        ">=" => NumericOp::Ge,
+        _ => NumericOp::Eq,
+    };
+    let identity = Expr::Int64 {
+        value: i64::from(name == "*"),
+    };
+    let arithmetic = matches!(name, "+" | "-" | "*");
+    match exprs.len() {
+        0 if matches!(name, "+" | "*") => identity,
+        0 => arity(name, 0),
+        1 if name == "-" => number(op, identity, exprs.pop().unwrap()),
+        1 if arithmetic => Expr::NumericIdentity {
+            multiply: name == "*",
+            arg: Box::new(exprs.pop().unwrap()),
+        },
+        1 => Expr::Seq {
+            first: Box::new(exprs.pop().unwrap()),
+            rest: Box::new(Expr::Bool { value: true }),
+        },
+        2 => {
+            let right = exprs.pop().unwrap();
+            let left = exprs.pop().unwrap();
+            number(op, left, right)
+        }
+        _ => {
+            if arithmetic {
+                let mut iter = exprs.into_iter();
+                let first = iter.next().unwrap();
+                return iter.fold(first, |left, right| Expr::At {
+                    span: operator.clone(),
+                    expr: Box::new(number(op, left, right)),
+                });
+            }
+            let mut iter = exprs.into_iter().rev().peekable();
+            let mut right = iter.next().unwrap();
+            let mut result = Expr::Bool { value: true };
+            while let Some(left) = iter.next() {
+                let test = if iter.peek().is_none() {
+                    Expr::At {
+                        span: operator.clone(),
+                        expr: Box::new(number(op, left.clone(), right)),
+                    }
+                } else {
+                    number(op, left.clone(), right)
+                };
+                result = Expr::IfE {
+                    test: Box::new(test),
+                    yes: Box::new(result),
+                    no: Box::new(Expr::Bool { value: false }),
+                };
+                right = left;
+            }
+            result
+        }
+    }
+}
+
 fn schema_vector(n: Node<'_>) -> Option<Vec<Node<'_>>> {
     (n.kind() == "vec_lit").then(|| forms(n))
 }
@@ -1555,13 +2429,13 @@ fn parse_malli_fn_schema(text: &str, schema: Node<'_>) -> Option<ContractSpec> {
     }
 }
 
-fn parse_malli_arrow(text: &str, rest: &[Node<'_>]) -> Option<(usize, Vec<Option<Ty>>)> {
+fn parse_malli_arrow(text: &str, rest: &[Node<'_>]) -> Option<(usize, ArityContract)> {
     let rest = if rest.first().is_some_and(|n| n.kind() == "map_lit") {
         &rest[1..]
     } else {
         rest
     };
-    let [args, _output] = rest else {
+    let [args, output] = rest else {
         return None;
     };
     let args = schema_vector(*args)?;
@@ -1588,12 +2462,18 @@ fn parse_malli_arrow(text: &str, rest: &[Node<'_>]) -> Option<(usize, Vec<Option
             return None;
         }
     }
-    let inputs: Vec<Option<Ty>> = schemas
-        .iter()
-        .rev()
-        .map(|n| schema_type(text, *n, 0))
-        .collect();
-    Some((schemas.len(), inputs))
+    let params: Vec<Option<Ty>> = schemas.iter().map(|n| schema_type(text, *n, 0)).collect();
+    let mut inputs_rev = params.clone();
+    inputs_rev.reverse();
+    let ret = schema_type(text, *output, 0);
+    Some((
+        schemas.len(),
+        ArityContract {
+            inputs_rev,
+            params,
+            ret,
+        },
+    ))
 }
 
 fn join_ty(left: Ty, right: Ty) -> Ty {

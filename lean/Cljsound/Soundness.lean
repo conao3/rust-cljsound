@@ -630,7 +630,14 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
     Safe (run venv expr) ty := by
   induction expr generalizing tenv venv ty with
   | «at» _ e ih => exact ih hEnv hc
-  | unchecked | wrongArity | assumeInputs => simp [infer, result] at hc
+  | unchecked | wrongArity | assumeInputs | contractCall | assumeCall =>
+    simp [infer, result] at hc
+  | checkArg callee expected arg ia =>
+    cases ha : (infer tenv arg).verdict <;>
+      simp [infer, withType, ha, blocked, result] at hc
+    rename_i a
+    cases hs : subtyCoverage a expected <;> simp [hs] at hc
+    all_goals subst ty; exact ia hEnv ha
   | destructMap arg ia =>
     cases ha : (infer tenv arg).verdict <;>
       simp [infer, withType, ha, blocked, result] at hc
@@ -773,11 +780,11 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
 def FreeIn (i : Nat) : CoreExpr → Prop
   | .var j => i = j
   | .at _ expr | .someQ expr | .inc expr | .collection _ expr | .numericIdentity _ expr
-  | .destructMap expr =>
+  | .destructMap expr | .checkArg _ _ expr | .contractCall expr =>
     FreeIn i expr
   | .entry _ l r | .seq l r | .vectorCons l r | .numeric _ l r | .conj l r =>
     FreeIn i l ∨ FreeIn i r
-  | .letE _ value body => FreeIn i value ∨ FreeIn (i + 1) body
+  | .letE _ value body | .assumeCall _ value _ body => FreeIn i value ∨ FreeIn (i + 1) body
   | .ifE a b c | .get a b c | .assoc a b c => FreeIn i a ∨ FreeIn i b ∨ FreeIn i c
   | _ => False
 
@@ -803,7 +810,7 @@ private theorem infer_congr (expr : CoreExpr) {l r : TEnv}
   induction expr generalizing l r with
   | «at» span expr ih => simp [infer, ih h]
   | inc arg ih | someQ arg ih | collection _ arg ih | numericIdentity _ arg ih
-  | destructMap arg ih =>
+  | destructMap arg ih | checkArg _ _ arg ih | contractCall arg ih =>
     simp [infer, ih h]
   | var i => simp [infer, h i rfl]
   | entry k a b ia ib | seq a b ia ib | vectorCons a b ia ib | numeric _ a b ia ib
@@ -824,6 +831,14 @@ private theorem infer_congr (expr : CoreExpr) {l r : TEnv}
         | zero => rfl
         | succ i => exact h i (.inr hi)
     simp only [infer, hv, hb]
+  | assumeCall callSpan args ret body ia ib =>
+    have ha := ia (fun i hi => h i (.inl hi))
+    have hb : infer (some ret :: l) body = infer (some ret :: r) body :=
+      ib fun i hi => by
+        cases i with
+        | zero => rfl
+        | succ i => exact h i (.inr hi)
+    simp only [infer, ha, hb]
   | _ => rfl
 
 private theorem restrict_env {venv : VEnv} {tenv : TEnv} {expr : CoreExpr}

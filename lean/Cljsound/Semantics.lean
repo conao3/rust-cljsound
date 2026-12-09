@@ -134,6 +134,8 @@ def run (env : VEnv) : CoreExpr → Outcome
   | .at _ e => run env e
   | .unchecked reason => .error (.unknown reason)
   | .assumeInputs .. => .error (.unknown "definition")
+  | .checkArg _ _ arg => run env arg
+  | .contractCall _ | .assumeCall .. => .error (.unknown "contract-call")
   | .destructMap arg => (run env arg).bind destructMapValue
   | .wrongArity op _ => .error (.typeError op)
   | .nil => .ok .nil
@@ -168,7 +170,8 @@ def run (env : VEnv) : CoreExpr → Outcome
     (run env key).bind fun k => (run env fallback).bind (getOutcome m k)
 
 def CoreExpr.cost : CoreExpr → Nat
-  | .at _ e | .someQ e | .inc e | .collection _ e | .numericIdentity _ e | .destructMap e =>
+  | .at _ e | .someQ e | .inc e | .collection _ e | .numericIdentity _ e | .destructMap e
+  | .checkArg _ _ e =>
     e.cost + 1
   | .entry _ l r | .vectorCons l r | .numeric _ l r | .conj l r | .seq l r | .letE _ l r =>
     max l.cost r.cost + 1

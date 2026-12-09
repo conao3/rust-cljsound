@@ -108,7 +108,10 @@ fn lowered(exprs: &[Expr]) -> HashMap<ByteRange, &Expr> {
             | Expr::Collection { arg, .. }
             | Expr::NumericIdentity { arg, .. }
             | Expr::DestructMap { arg }
+            | Expr::CheckArg { arg, .. }
+            | Expr::ContractCall { args: arg }
             | Expr::AssumeInputs { body: arg, .. } => stack.push(arg),
+            Expr::AssumeCall { args, body, .. } => stack.extend([args.as_ref(), body.as_ref()]),
             _ => {}
         }
     }

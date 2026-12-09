@@ -62,7 +62,8 @@ def child (span : Span) (a : Inference) : Inference :=
 
 def contextArg : CoreExpr → Bool
   | .at span e => span.start < span.stop && contextArg e
-  | .seq _ e | .collection _ e | .numericIdentity _ e | .destructMap e | .inc e | .someQ e =>
+  | .seq _ e | .collection _ e | .numericIdentity _ e | .destructMap e | .checkArg _ _ e
+  | .inc e | .someQ e =>
     contextArg e
   | .entry _ a b | .vectorCons a b | .conj a b | .numeric _ a b => contextArg a || contextArg b
   | .assoc m k v => contextArg m || contextArg k || contextArg v
@@ -107,6 +108,25 @@ def infer (env : TEnv) : CoreExpr → Inference
     { result (.unchecked "definition") with
       findings := (infer inputs body).findings.map
         Finding.markContract }
+  | .checkArg callee expected arg => withType (infer env arg) fun actual =>
+    match subtyCoverage actual expected with
+    | .empty | .all => result (.accepted actual)
+    | .none =>
+      { result (.definiteTypeError callee (some expected) (some actual)) with
+        diagnostic := true, contextual := true }
+    | .mixed =>
+      { result (.possibleTypeError callee (some expected) (some actual) (some expected)) with
+        diagnostic := true, contextual := true }
+  | .contractCall args =>
+    { result (.unchecked "contract-call") with
+      findings := (infer env args).findings.map Finding.markContract }
+  | .assumeCall callSpan args ret body =>
+    let a := infer env args
+    let b := infer (some ret :: env) body
+    { result (.unchecked "contract-call") with
+      findings := a.findings.map Finding.markContract ++
+        ⟨callSpan, .accepted ret, false, false, true⟩ ::
+        b.findings.map Finding.markContract }
   | .destructMap arg => withType (infer env arg) fun ty =>
     if maySeq ty then result (.unchecked "seq-map-destructuring")
     else result (.accepted ty)

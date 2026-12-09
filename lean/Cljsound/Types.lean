@@ -31,6 +31,13 @@ def Coverage.combine : Coverage → Coverage → Coverage
   | .none, .none => .none
   | _, _ => .mixed
 
+def Coverage.orElse : Coverage → Coverage → Coverage
+  | .all, _ | _, .all => .all
+  | .empty, b => b
+  | a, .empty => a
+  | .none, .none => .none
+  | _, _ => .mixed
+
 def intCoverage : Ty → Coverage
   | .never => .empty
   | .int64 => .all
@@ -189,5 +196,70 @@ def refineLookup (key : String) (onlyNil : Bool) : Ty → Ty
       let rest := refineLookup key onlyNil rest
       if rest = .never then .never else .hmapCons k value rest
   | ty => if onlyNil then ty else .never
+
+def mapFields : Ty → Option (List (String × Ty) × Bool)
+  | .hmapNil => some ([], false)
+  | .hmapOpen => some ([], true)
+  | .hmapCons k v rest =>
+    match mapFields rest with
+    | some (fields, isOpen) =>
+      if (fields.lookup k).isSome then some (fields, isOpen)
+      else some ((k, v) :: fields, isOpen)
+    | none => none
+  | _ => none
+
+def subtyCoverageFuel : Nat → Ty → Ty → Coverage
+  | 0, _, _ => .mixed
+  | _ + 1, .never, _ => .empty
+  | _ + 1, _, .never => .none
+  | fuel + 1, .union l r, expected =>
+    (subtyCoverageFuel fuel l expected).combine (subtyCoverageFuel fuel r expected)
+  | fuel + 1, actual, .union l r =>
+    (subtyCoverageFuel fuel actual l).orElse (subtyCoverageFuel fuel actual r)
+  | fuel + 1, actual, expected =>
+    match actual, expected with
+    | .nil, .nil => .all
+    | .bool, .bool => .all
+    | .int64, .int64 => .all
+    | .str, .str => .all
+    | .kw, .kw => .all
+    | .kwLit _, .kw => .all
+    | .kw, .kwLit _ => .mixed
+    | .kwLit a, .kwLit b => if a == b then .all else .none
+    | .vector a, .vector e =>
+      match subtyCoverageFuel fuel a e with
+      | .empty | .all => .all
+      | _ => .mixed
+    | .seq a, .seq e =>
+      match subtyCoverageFuel fuel a e with
+      | .empty | .all => .all
+      | _ => .mixed
+    | a, e =>
+      match mapFields a, mapFields e with
+      | some (af, aOpen), some (ef, eOpen) =>
+        let reqCheck : Coverage := ef.foldl (fun (acc : Coverage) (k, ety) =>
+          match acc with
+          | .none => .none
+          | _ =>
+            match af.lookup k with
+            | some aty =>
+              match subtyCoverageFuel fuel aty ety with
+              | .empty | .all => acc
+              | .none => .none
+              | .mixed => .mixed
+            | none => if aOpen then .mixed else .none) Coverage.all
+        match reqCheck with
+        | .none => .none
+        | _ =>
+          if eOpen then reqCheck
+          else
+            let extra := af.any fun (k, _) => (ef.lookup k).isNone
+            if extra then .none
+            else if aOpen then .mixed
+            else reqCheck
+      | _, _ => .none
+
+def subtyCoverage (actual expected : Ty) : Coverage :=
+  subtyCoverageFuel 64 actual expected
 
 end Cljsound

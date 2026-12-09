@@ -96,6 +96,20 @@ private def casesToCompare : List (String × CoreExpr) :=
   , ("and-short-circuit", .letE ⟨0, 0⟩ (.bool false) (.ifE (.var 0) (.inc .nil) (.var 0)))
   , ("or-first-truthy", .letE ⟨0, 0⟩ (.int64 9) (.ifE (.var 0) (.var 0) (.str "fallback")))
   , ("or-second", .letE ⟨0, 0⟩ .nil (.ifE (.var 0) (.var 0) (.int64 9)))
+  , ("thread-first", .letE ⟨0, 0⟩ (withN (.int64 5))
+      (.letE ⟨0, 0⟩ (.assoc (.var 0) (.kw "m") (.int64 2))
+        (.inc (lookup (.var 0)))))
+  , ("thread-last", .letE ⟨0, 0⟩ (.int64 3)
+      (.numeric .sub (.int64 10) (.var 0)))
+  , ("some-thread-nil", .letE ⟨0, 0⟩ (withN .nil)
+      (.letE ⟨0, 0⟩ (.ifE (.someQ (.var 0)) (lookup (.var 0)) .nil)
+        (.ifE (.someQ (.var 0)) (.inc (.var 0)) .nil)))
+  , ("some-thread-val", .letE ⟨0, 0⟩ (withN (.int64 4))
+      (.letE ⟨0, 0⟩ (.ifE (.someQ (.var 0)) (lookup (.var 0)) .nil)
+        (.ifE (.someQ (.var 0)) (.inc (.var 0)) .nil)))
+  , ("cond-thread", .letE ⟨0, 0⟩ (withN (.int64 1))
+      (.letE ⟨0, 0⟩ (.ifE (.bool true) (.assoc (.var 0) n (.int64 8)) (.var 0))
+        (lookup (.var 0))))
   ]
 
 private def observe : Outcome → String

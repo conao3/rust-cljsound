@@ -29,7 +29,8 @@ private def genExpr : Nat → Gen CoreExpr
       .get a b c, .entry "n" a .emptyMap, .letE ⟨1, 2⟩ a b,
       .seq a b, .wrongArity "inc" 2, .collection collection a,
       .numeric numeric a b, .vectorCons a .emptyVector, .conj a b, .assoc a (.kw "n") c,
-      .assumeInputs [some .int64] a, .destructMap a, .numericIdentity false a,
+      .assumeInputs [some .int64] a, .checkArg "f" .int64 a, .contractCall a,
+      .assumeCall ⟨0, 2⟩ a .int64 b, .destructMap a, .numericIdentity false a,
       .numericIdentity true a] (by simp)
 
 instance : Arbitrary CoreExpr where
@@ -38,10 +39,10 @@ instance : Arbitrary CoreExpr where
 instance : Shrinkable CoreExpr where
   shrink
     | .at _ a | .inc a | .someQ a | .collection _ a | .assumeInputs _ a
-    | .destructMap a | .numericIdentity _ a => [a]
+    | .checkArg _ _ a | .contractCall a | .destructMap a | .numericIdentity _ a => [a]
     | .ifE a b c | .get a b c | .assoc a b c => [a, b, c]
     | .entry _ a b | .letE _ a b | .seq a b | .numeric _ a b | .vectorCons a b
-    | .conj a b => [a, b]
+    | .conj a b | .assumeCall _ a _ b => [a, b]
     | _ => []
 
 private def genTy : Nat → Gen Ty
@@ -78,6 +79,7 @@ theorem contextArg_examples :
     contextArg (.seq .nil (.var 0)) = true ∧
     contextArg (.collection .first (.var 0)) = true ∧
     contextArg (.destructMap (.var 0)) = true ∧
+    contextArg (.checkArg "f" .int64 (.var 0)) = true ∧
     contextArg (.numericIdentity false (.var 0)) = true ∧
     contextArg (.inc (.var 0)) = true ∧
     contextArg (.inc (.int64 0)) = false ∧
@@ -153,3 +155,28 @@ theorem openMapLookup_examples :
 
 #assay maySeq using openMapLookup_examples
 #assay mayLookupOpenMap using openMapLookup_examples
+
+theorem subtyCoverage_examples :
+    subtyCoverage .never .int64 = .empty ∧
+    subtyCoverage .int64 .never = .none ∧
+    subtyCoverage .int64 .int64 = .all ∧
+    subtyCoverage .str .int64 = .none ∧
+    subtyCoverage (.union .int64 .nil) .int64 = .mixed ∧
+    subtyCoverage .int64 (.union .int64 .nil) = .all ∧
+    subtyCoverage (.kwLit "a") .kw = .all ∧
+    subtyCoverage .kw (.kwLit "a") = .mixed ∧
+    subtyCoverage (.kwLit "a") (.kwLit "b") = .none ∧
+    subtyCoverage (.vector .never) (.vector .int64) = .all ∧
+    subtyCoverage (.vector .str) (.vector .int64) = .mixed ∧
+    subtyCoverage (.hmapCons "b" .int64 (.hmapCons "a" .str .hmapNil))
+      (.hmapCons "a" .str (.hmapCons "b" .int64 .hmapNil)) = .all ∧
+    subtyCoverage (.hmapCons "a" .int64 .hmapNil)
+      (.hmapCons "b" .int64 .hmapNil) = .none ∧
+    subtyCoverage (.hmapCons "a" .int64 (.hmapCons "b" .str .hmapNil))
+      (.hmapCons "a" .int64 .hmapOpen) = .all ∧
+    subtyCoverage (.hmapCons "a" .int64 (.hmapCons "b" .str .hmapNil))
+      (.hmapCons "a" .int64 .hmapNil) = .none ∧
+    subtyCoverage (.hmapCons "a" .int64 .hmapOpen)
+      (.hmapCons "a" .int64 .hmapNil) = .mixed := by decide
+
+#assay subtyCoverage using subtyCoverage_examples

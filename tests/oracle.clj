@@ -79,7 +79,12 @@
    ["when-not-false" '(when-not false (inc 2))]
    ["and-short-circuit" '(and false (inc nil))]
    ["or-first-truthy" '(or 9 "fallback")]
-   ["or-second" '(or nil 9)]])
+   ["or-second" '(or nil 9)]
+   ["thread-first" '(-> {:n 5} (assoc :m 2) :n inc)]
+   ["thread-last" '(->> 3 (- 10))]
+   ["some-thread-nil" '(some-> {:n nil} :n inc)]
+   ["some-thread-val" '(some-> {:n 4} :n inc)]
+   ["cond-thread" '(:n (cond-> {:n 1} true (assoc :n 8)))]])
 
 (defn arity-outcome [form]
   (str "type-error:" (if (keyword? (first form)) "keyword lookup" (first form))))
