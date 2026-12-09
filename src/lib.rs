@@ -1,3 +1,4 @@
+pub mod check;
 pub mod checker;
 pub mod document;
 mod framing;

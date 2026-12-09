@@ -1,13 +1,17 @@
 use std::{io, path::PathBuf, process::ExitCode};
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use cljsound::{
-    document::{Document, Mode},
+    check::{self, FileDiagnostic},
+    document::Mode,
     lsp,
 };
 
 #[derive(Parser)]
-#[command(version)]
+#[command(
+    version,
+    about = "A Clojure type checker and diagnostics language server"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -15,18 +19,31 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    Check {
-        #[command(subcommand)]
-        command: Check,
-    },
+    /// Check Clojure files or directories
+    Check(CheckArgs),
+    /// Run the LSP server
     Server {
         #[command(subcommand)]
         command: Server,
     },
 }
 
+#[derive(Args)]
+#[command(args_conflicts_with_subcommands = true)]
+struct CheckArgs {
+    #[command(subcommand)]
+    command: Option<CheckSubcommand>,
+    /// Files or directories to check (defaults to current directory)
+    paths: Vec<PathBuf>,
+    #[arg(long, value_enum, default_value = "parallel")]
+    mode: Mode,
+    #[arg(long, value_enum, default_value = "text")]
+    output: Output,
+}
+
 #[derive(Subcommand)]
-enum Check {
+enum CheckSubcommand {
+    /// Check a single Clojure file
     CheckFile {
         #[arg(long)]
         path: PathBuf,
@@ -49,36 +66,65 @@ enum Server {
 enum Output {
     Text,
     Json,
+    Sarif,
 }
 
 fn run(cli: Cli) -> io::Result<bool> {
     match cli.command {
-        Command::Check {
-            command: Check::CheckFile { path, mode, output },
-        } => {
-            let doc = Document::check(std::fs::read_to_string(&path)?, 0)?;
-            let diagnostics = doc.diagnostics(mode);
+        Command::Check(CheckArgs {
+            command: Some(CheckSubcommand::CheckFile { path, mode, output }),
+            ..
+        }) => {
+            let diagnostics = check::check_file(&path, mode)?;
+            let ok = diagnostics.iter().all(|diag| diag.severity != 1);
             match output {
                 Output::Text => {
+                    let display = path.display().to_string();
                     for diag in &diagnostics {
-                        println!(
-                            "{}:{}:{}: {} [{}]: {}",
-                            path.display(),
-                            diag.range.start.line + 1,
-                            diag.range.start.character + 1,
-                            if diag.severity == 1 {
-                                "error"
-                            } else {
-                                "warning"
-                            },
-                            diag.code,
-                            diag.message
-                        );
+                        println!("{}", check::format_text_line(&display, diag));
                     }
                 }
                 Output::Json => println!("{}", serde_json::to_string_pretty(&diagnostics)?),
+                Output::Sarif => {
+                    let normalized = check::normalize_path(&path);
+                    let wrapped: Vec<_> = diagnostics
+                        .into_iter()
+                        .map(|diagnostic| FileDiagnostic {
+                            path: normalized.clone(),
+                            diagnostic,
+                        })
+                        .collect();
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&check::to_sarif(&wrapped))?
+                    );
+                }
             }
-            Ok(diagnostics.iter().all(|diag| diag.severity != 1))
+            Ok(ok)
+        }
+        Command::Check(CheckArgs {
+            command: None,
+            paths,
+            mode,
+            output,
+        }) => {
+            let diagnostics = check::check_paths(&paths, mode)?;
+            let ok = diagnostics.iter().all(|item| item.diagnostic.severity != 1);
+            match output {
+                Output::Text => {
+                    for item in &diagnostics {
+                        println!("{}", check::format_text_line(&item.path, &item.diagnostic));
+                    }
+                }
+                Output::Json => println!("{}", serde_json::to_string_pretty(&diagnostics)?),
+                Output::Sarif => {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&check::to_sarif(&diagnostics))?
+                    );
+                }
+            }
+            Ok(ok)
         }
         Command::Server {
             command: Server::RunServer { mode },
