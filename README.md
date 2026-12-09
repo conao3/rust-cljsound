@@ -1,49 +1,197 @@
 # cljsound
 
-A Clojure type checker with diagnostics and hover over LSP. **cljsound**
-combines **Clojure** and **soundness**: the Lean proof rules out modeled type
-errors for expressions that the checker accepts.
+**A fast, Lean-verified static type checker and LSP server for Clojure.**
 
-## Usage
+[![CI](https://github.com/conao3/rust-cljsound/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/conao3/rust-cljsound/actions/workflows/ci.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/conao3/rust-cljsound)](https://github.com/conao3/rust-cljsound/releases)
+[![License: Apache-2.0](https://img.shields.io/github/license/conao3/rust-cljsound)](LICENSE)
+[![Rust edition 2024](https://img.shields.io/badge/Rust-edition%202024-orange)](Cargo.toml)
+[![Lean v4.35.0](https://img.shields.io/badge/Lean-v4.35.0-blue)](lean/lean-toolchain)
+
+**cljsound** combines **Clojure** and **soundness**: its core type checker is formally proven sound in Lean 4, compiled to native Rust via [leanfran](https://github.com/conao3/lean-leanfran), and runs in milliseconds with zero JVM startup and zero false positives across tested OSS repositories.
+
+## The problem: runtime `NullPointerException`s that `clj-kondo` misses
+
+`clj-kondo` is indispensable for syntax, arity, and lint checks, but it does not track map key presence, `:or` destructuring against explicit `nil` values, or Malli closed-map schemas through local flow:
+
+```clojure
+;; src/app/core.clj
+(ns app.core)
+
+(defn position->row-col
+  {:malli/schema [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] [:vector :int]]}
+  [{:keys [lin character]}]
+  [(inc lin) (inc character)])
+
+(defn next-port []
+  (let [{:keys [port] :or {port 8080}} {:port nil}]
+    (inc port)))
+```
+
+Both functions throw `NullPointerException` on JVM Clojure (`:lin` is absent from the closed map, and Clojure's `:or` default does **not** replace a key explicitly mapped to `nil`). Running `clj-kondo` reports zero issues:
+
+```text
+$ clj-kondo --lint src
+linting took 11ms, errors: 0, warnings: 0
+```
+
+## One-command solution
+
+Run `cljsound check` across a file or project directory (`.clj` and `.cljc`):
 
 ```sh
-cljsound check check-file --path example.clj --mode standalone --output json
+cljsound check src
+```
+
+### Before (with bugs)
+
+```text
+$ cljsound check src
+src/app/core.clj:6:4: error [definite-type-error]: `inc` expects Int64, got Nil (under the Malli input contract)
+src/app/core.clj:10:5: error [definite-type-error]: `inc` expects Int64, got Nil
+# exit status: 1
+```
+
+### After (fixing `lin` → `line` and removing the explicit `nil`)
+
+```clojure
+(ns app.core)
+
+(defn position->row-col
+  {:malli/schema [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] [:vector :int]]}
+  [{:keys [line character]}]
+  [(inc line) (inc character)])
+
+(defn next-port []
+  (let [{:keys [port] :or {port 8080}} {}]
+    (inc port)))
+```
+
+```text
+$ cljsound check src
+# exit status: 0
+```
+
+## Real-world Clojure OSS benchmarks
+
+Measured with the release binary (`cljsound check <dir>`, Linux x86-64, median of 5 runs after 1 warm-up). All 124 unmodified files produce **0 false positives** in both `parallel` and `standalone` modes:
+
+| Repository | Scope | Files | Diagnostics (`parallel` / `standalone`) | Median (`parallel`) | Median (`standalone`) |
+| --- | --- | ---: | --- | ---: | ---: |
+| [clojure-lsp](https://github.com/clojure-lsp/clojure-lsp/tree/8633c3d8b7795e487c50712d67a1d1110a8fa34f/lib/src) | `lib/src` | 68 | 0 / 0 | 115.4 ms | 94.5 ms |
+| [clojure/clojure](https://github.com/clojure/clojure/tree/979233bb1047b8ffa3979024c97d02aa4c289e3a/src/clj) | `src/clj` | 49 | 0 / 0 | 95.5 ms | 100.4 ms |
+| [leanfran](https://github.com/conao3/lean-leanfran/tree/e10704ff233cb38bde940fdb4bd0338329e25a4e/langs/Clojure/src/leanfran) | `langs/Clojure/src/leanfran` | 7 | 0 / 0 | 36.6 ms | 41.0 ms |
+
+On the pinned `clojure-lsp` and `leanfran` corpora, M3 resolves **431 / 1,627** and **134 / 416** syntactic core-call candidates (+75% and +63% over M2), and catches the injected `:line` → `:lin` fault in `clojure_lsp.shared/position->row-col` via `{:malli/schema ...}`, `(m/=> ...)`, or destructured `[{:keys [lin character]}]`. See [docs/corpus-evaluation.md](docs/corpus-evaluation.md#m3-corpus-reevaluation) for full per-call tables, mutation tests, and reproduction steps.
+
+## Install
+
+`cljsound` is a single native binary — no JVM, Clojure, or Lean 4 installation is required to run it.
+
+### GitHub Releases (prebuilt binaries)
+
+Download the archive for your platform (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, or `aarch64-apple-darwin`) from [GitHub Releases](https://github.com/conao3/rust-cljsound/releases):
+
+```sh
+curl -fsSL https://github.com/conao3/rust-cljsound/releases/latest/download/cljsound-x86_64-unknown-linux-gnu.tar.gz \
+  | tar -xz -C ~/.local/bin
+```
+
+### Nix
+
+Run directly or install with flakes (supports `x86_64-linux` and `aarch64-darwin`):
+
+```sh
+nix run github:conao3/rust-cljsound -- check src
+nix profile add github:conao3/rust-cljsound
+```
+
+### Cargo
+
+Build directly from the checked-in generated Rust sources (no Lean toolchain required):
+
+```sh
+cargo install --git https://github.com/conao3/rust-cljsound --locked
+```
+
+## CLI and CI (SARIF / GitHub Code Scanning)
+
+```sh
+# Check files or directories recursively (.clj and .cljc); defaults to "."
+cljsound check src test
+cljsound check src --mode standalone --output json
+cljsound check src --output sarif > cljsound.sarif
+
+# Single-file check (backwards-compatible subcommand)
+cljsound check check-file --path src/app/core.clj --mode standalone --output json
+
+# Language server over stdio
 cljsound server run-server --mode parallel
 ```
 
-The default mode is `parallel`. Use it with `clojure-lsp` to focus on
-diagnostics based on map lookup, branches, and local bindings. Use
-`standalone` to include direct errors such as `(inc "s")`. An LSP client can
-override the command-line mode with `initializationOptions.mode`.
+- **Modes**: `parallel` (default) focuses on diagnostics derived from map lookups, destructuring, branches, local bindings, and Malli contracts so it pairs cleanly with `clojure-lsp` and `clj-kondo`. `standalone` also reports direct literal errors such as `(inc "s")`.
+- **Exit codes**: `0` when no definite type errors are found (possible type errors are warnings and do not fail the build), `1` when one or more definite type errors are found, `2` on I/O or usage errors.
 
-`(let [m {:n 7}] (inc (get m :n)))` is accepted. If the map stores `nil`
-at `:n`, a default does not replace that value, so `inc` reports a definite
-type error. If a branch can yield a Long or a string, `inc` reports a possible
-type error. Unresolved code is unchecked. Definite errors produce exit status
-1 in the CLI; possible errors are warnings.
+### GitHub Actions (Code Scanning)
 
-### Opt-in Malli input contracts
-
-Place a `; cljsound-input` comment on the line before a single-arity
-`defn` or `defn-` with plain named parameters:
-
-```clojure
-; cljsound-input [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] :any]
-(defn position->row-col [position]
-  [(inc (:line position)) (inc (:character position))])
+```yaml
+name: cljsound
+on: [push, pull_request]
+permissions:
+  security-events: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run cljsound
+        run: cljsound check src --output sarif > cljsound.sarif
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: cljsound.sarif
 ```
 
-cljsound reads this Malli schema as data. It checks the body assuming that
-calls meet the input contract, and labels the resulting hovers and diagnostics.
-It does not check callers, run Malli, or check return types. The supported
-subset is a fixed `[:cat …]` input list with a `:any` result,
-`:int` (signed fixed-width integers in this model), `:boolean`, `:string`,
-`:keyword`, and closed maps of required keyword fields. Other schemas are
-ignored; cljsound does not treat an open map as proof of an absent key.
+## Malli input contracts
 
-### Emacs
+`cljsound` reads existing Malli function schemas directly as data — it does not evaluate workspace code or run Malli at runtime. All four declaration styles are supported:
 
-To register cljsound as an add-on in Emacs with `lsp-mode`:
+1. **`defn` / `defn-` attr-map**:
+   ```clojure
+   (defn position->row-col
+     {:malli/schema [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] [:vector :int]]}
+     [{:keys [line character]}]
+     [(inc line) (inc character)])
+   ```
+2. **Symbol metadata**:
+   ```clojure
+   (defn ^{:malli/schema [:=> [:cat [:map [:name :string] [:age :int]]] :any]} describe
+     [{:keys [name age]}]
+     (inc age))
+   ```
+3. **`m/=>` / `malli.core/=>` declarations** (before or after `defn`, respecting `ns` `:require` aliases and `:refer [=>]`):
+   ```clojure
+   (ns app.core (:require [malli.core :as m]))
+
+   (defn handle [db {:keys [name age]}]
+     [(inc name) (inc age)])
+   (m/=> handle [:=> [:cat :any [:map [:name :string] [:age :int]]] :any])
+   ```
+4. **Opt-in `; cljsound-input` comment** on the line immediately before `defn` / `defn-`:
+   ```clojure
+   ; cljsound-input [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] :any]
+   (defn position->row-col [position]
+     [(inc (:line position)) (inc (:character position))])
+   ```
+
+Supported input schemas include `:int`, `:boolean`, `:string`, `:keyword`, `:nil`, `:any`, `[:maybe T]`, `[:or ...]`, `[:enum ...]`, `[:vector T]`, `[:sequential T]`, multi-arity `[:function [:=> ...] ...]`, and both **open** (`[:map ...]`) and **closed** (`[:map {:closed true} ...]`) maps with required or `{:optional true}` keyword fields. Open maps type their declared fields while keeping undeclared keys unchecked (never falsely assuming absence). Resulting hovers and diagnostics are labeled `(under the Malli input contract)`.
+
+## Editor integration (LSP)
+
+Run `cljsound server run-server` as an add-on alongside `clojure-lsp` for live diagnostics and type hover. Clients can override the mode with `initializationOptions.mode`.
+
+### Emacs (`lsp-mode`)
 
 ```elisp
 (with-eval-after-load 'lsp-mode
@@ -55,51 +203,39 @@ To register cljsound as an add-on in Emacs with `lsp-mode`:
     :server-id 'cljsound)))
 ```
 
+### Neovim
+
+```lua
+vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
+  pattern = { "*.clj", "*.cljc" },
+  callback = function(event)
+    vim.lsp.start({
+      name = "cljsound",
+      cmd = { "cljsound", "server", "run-server" },
+      root_dir = vim.fs.root(event.buf, { "deps.edn", "project.clj", ".git" })
+        or vim.fs.dirname(vim.api.nvim_buf_get_name(event.buf)),
+    }, { bufnr = event.buf })
+  end,
+})
+```
+
 ## Proof scope
 
-The proof models JVM Clojure 1.12.7 literals, local variables,
-closed keyword maps with required and absent keys, local `let`, `if`, `some?`,
-two- and three-argument `get`, keyword lookup, vectors and sequences,
-`first`, `rest`, `next`, `count`, `assoc` on keyword maps, `conj` on
-vectors and sequences, and integer `inc`, `+`, `-`, `*` and numeric comparisons.
-Unary `+` and `*` also preserve `nil`. For a comparison chain, the checker
-does not report errors in later pairs that may be skipped.
-The model represents `count` results as `Int64` without modeling JVM boxing.
-The resolver lowers `when-let`, `if-let`, `if-some` and `cond` into this core.
-For that fragment,
-an accepted expression whose free variables match their declared types
-terminates without a modeled type error and preserves its inferred type if it
-returns a value. Value-dependent
-runtime errors such as Long overflow are distinct from type errors.
+The Lean 4 model and soundness proof cover JVM Clojure 1.12.7 literals, local variables, closed and open keyword maps, local `let`, `if`, `some?`, two- and three-argument `get`, keyword lookup, map destructuring guards (`destructMap`), vectors and sequences, `first`, `rest`, `next`, `count`, `assoc` on keyword maps, `conj` on vectors and sequences, and integer `inc`, `+`, `-`, `*`, and numeric comparisons (including unary `+`/`*` preserving `nil` and short-circuiting comparison chains).
 
-The proof does not cover the full reader, computed metadata, general calls and
-closures, arbitrary macroexpansion, loop results, or forms whose names or
-inputs cannot be resolved. Collection forms outside the modeled cases and
-non-integer numeric types remain unchecked.
+The resolver lowers map destructuring (`{:keys [...]}`, `{:ns/keys [...]}`, `{sym :kw}`, nested patterns, `:or`, `:as`), vector destructuring (`[a b & more :as v]`), `when`, `when-not`, `if-not`, `when-let`, `when-some`, `if-let`, `if-some`, `and`, `or`, `cond`, `loop`, and single-/multi-arity `defn`/`defn-` into this verified core.
+
+For any accepted expression in this fragment whose free variables satisfy their declared types, evaluation terminates without a modeled type error and preserves its inferred type. Value-dependent runtime errors (such as `Long` overflow) are distinct from type errors. Forms outside the modeled fragment remain unchecked rather than producing false positives.
 
 ## Trusted computing base
 
-The Lean theorem is about the formal model, not arbitrary Clojure source.
-The end-to-end claim also relies on:
+The Lean theorem applies to the formal model, not arbitrary JVM Clojure execution. End-to-end reliability also depends on:
 
-- The Lean 4 kernel and the stated semantics and typing definitions. Agreement
-  with JVM Clojure is an assumption checked by differential tests, not a theorem
-  about the JVM.
-- Tree-sitter and `tree-sitter-clojure`, and the Rust source decoding, CST-to-AST
-  lowering, name resolution, and source-span mapping.
-- leanfran's Rust translation and runtime, the Lean-to-Rust input/output
-  conversions, and the Rust and C toolchains and runtime platform.
-- Rust orchestration, including document versions, position conversion, and LSP
-  serialization and transport. These affect which diagnostics and Hover results
-  reach an editor, not the Lean theorem.
-- The written Malli input contract, when present. The theorem assumes that
-  incoming values match their types; cljsound does not enforce the contract at
-  runtime.
-
-The mutation audit and JVM tests are separate checks, not additional proofs.
-
-See the [corpus evaluation](docs/corpus-evaluation.md#m2-corpus-reevaluation)
-for real-file diagnostics, hover coverage, and remaining gaps.
+- The Lean 4 kernel and stated semantics/typing definitions. Agreement with JVM Clojure 1.12.7 is checked by 78 differential oracle tests (`make check-oracle`), not a formal proof about the JVM.
+- Tree-sitter and `tree-sitter-clojure`, plus Rust source decoding, CST-to-AST lowering, name resolution, and source-span mapping.
+- `leanfran`'s Rust translation/runtime and Rust/C toolchains.
+- Rust CLI/SARIF/LSP orchestration (file discovery, UTF-16 position conversion, JSON-RPC framing).
+- Written Malli input contracts, when present (`cljsound` assumes callers satisfy declared input contracts and does not check callers or runtime schemas).
 
 ## Development
 
@@ -111,10 +247,14 @@ nix develop --command make audit
 nix develop --command make check-oracle
 ```
 
-`make check` runs formatting, lint, the Lean proof build, generated-file checks,
-and Rust tests, including the same AST in Lean and generated Rust. Set
-`git config core.hooksPath .githooks` to run it before local commits.
-`make audit` runs the separate Lean mutation audit. `make check-oracle`
-compares Lean's evaluator with the pinned JVM Clojure runtime.
+`make check` runs formatting (`nix fmt -- --ci`), Clippy (`-D warnings`), the Lean 4 proof build (`lake -d lean build --wfail`), generated-file drift checks, Rust unit/CLI/LSP tests, and the Lean-vs-Rust parity test. `make audit` runs the `leanassay` mutation audit on Lean definitions. `make check-oracle` compares the Lean reference evaluator against JVM Clojure 1.12.7.
+
+### Release
+
+Dispatch `.github/workflows/release.yml` on `master` to bump `Cargo.toml`/`Cargo.lock`, tag `vX.Y.Z`, build release tarballs across Linux (`x86_64`/`aarch64`) and macOS (`x86_64`/`aarch64`), and publish a GitHub Release with `SHA256SUMS`:
+
+```sh
+gh workflow run release.yml --repo conao3/rust-cljsound --ref master -f version_bump=minor
+```
 
 Licensed under Apache-2.0.

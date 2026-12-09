@@ -218,3 +218,79 @@ comment directly before `position->row-col` in **both** copies of
 ```clojure
 ; cljsound-input [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] :any]
 ```
+
+## M3 corpus reevaluation
+
+M3 adds map and vector destructuring in `let`, `defn`/`defn-`, `when-let`,
+`when-some`, `if-let`, `if-some`, and `loop`; lowers `when`, `when-not`,
+`if-not`, `when-some`, `and`, `or`, and multi-arity `defn`/`defn-`; and reads
+native Malli schemas directly from `{:malli/schema ...}` attr-maps, symbol
+metadata, and `(m/=> ...)` declarations (supporting both closed and open maps,
+optional fields, and `:any` parameters).
+
+All 75 unmodified files in the pinned `clojure-lsp` and `leanfran` corpora, as
+well as all 49 `.clj` files in [`clojure/clojure` `src/clj`](https://github.com/clojure/clojure/tree/979233bb1047b8ffa3979024c97d02aa4c289e3a/src/clj)
+(124 files total), produce **0 diagnostics** in both `parallel` and `standalone`
+modes.
+
+| Corpus and input | Files | Parallel diagnostics, original → mutant | Standalone diagnostics, original → mutant | Exact typed target hovers, original → mutant |
+| --- | ---: | ---: | ---: | ---: |
+| clojure-lsp, unchanged inputs | 68 | 0 → 0 | 0 → 0 | 0 → 0 |
+| clojure-lsp, `{:malli/schema ...}` attr-map | 68 | 0 → 1 | 0 → 1 | 4 → 3 |
+| clojure-lsp, `{:malli/schema ...}` + `[{:keys [line character]}]` | 68 | 0 → 1 | 0 → 1 | 2 → 1 |
+| clojure-lsp, `(m/=> position->row-col ...)` | 68 | 0 → 1 | 0 → 1 | 4 → 3 |
+| leanfran | 7 | 0 → 0 | 0 → 1 | 0 → 0 |
+
+In the destructured `position->row-col` variant (`[{:keys [lin character]}]`),
+there are two syntactic `inc` calls and zero explicit keyword-lookup calls;
+`cljsound` reports a definite type error on `(inc lin)` under the Malli input
+contract in both `parallel` and `standalone` modes while keeping `(inc character)`
+typed as `Int64`.
+
+### Call reach
+
+Each cell shows syntactic candidates / calls resolved by M3 / inferred result
+types on the unedited corpus **without** Malli contracts. Compared with M2,
+resolved calls increased by **+75.2%** on `clojure-lsp` (246 → 431) and
+**+63.4%** on `leanfran` (82 → 134). All `unsupported-destructuring: let`
+blockers (108 in `clojure-lsp`, 78 in `leanfran`), `unsupported-defn` blockers
+(59 in `clojure-lsp`), and `when`/`when-not`/`if-not`/`and`/`or` blockers were
+eliminated. Exact typed expression hovers outside this call set rose from 93 to
+111 in `clojure-lsp` and from 13 to 15 in `leanfran`.
+
+| Call | clojure-lsp | leanfran |
+| --- | ---: | ---: |
+| `get` | 76 / 23 / 0 | 11 / 1 / 0 |
+| `inc` | 46 / 21 / 0 | 10 / 8 / 0 |
+| `some?` | 4 / 3 / 0 | 4 / 3 / 0 |
+| Keyword lookup | 972 / 177 / 0 | 96 / 16 / 0 |
+| `first` | 74 / 42 / 0 | 94 / 21 / 0 |
+| `rest` | 12 / 5 / 0 | 13 / 4 / 0 |
+| `next` | 3 / 3 / 0 | 5 / 4 / 0 |
+| `count` | 91 / 37 / 0 | 73 / 20 / 0 |
+| `assoc` | 141 / 33 / 0 | 16 / 9 / 0 |
+| `conj` | 86 / 11 / 0 | 21 / 12 / 0 |
+| `+` | 31 / 17 / 0 | 14 / 4 / 0 |
+| `-` | 24 / 14 / 0 | 11 / 4 / 0 |
+| `*` | 9 / 3 / 0 | 6 / 2 / 0 |
+| `<` | 14 / 8 / 0 | 24 / 19 / 0 |
+| `<=` | 13 / 10 / 0 | 7 / 1 / 0 |
+| `>` | 23 / 17 / 0 | 1 / 1 / 0 |
+| `>=` | 8 / 7 / 0 | 6 / 4 / 0 |
+| `==` | 0 / 0 / 0 | 4 / 1 / 0 |
+| **Total** | **1,627 / 431 / 0** | **416 / 134 / 0** |
+
+The largest remaining blockers without project-level schemas are unknown
+external inputs (297 / 98), threading macros (`->>`: 138, `->`: 41, `cond->`:
+79 in `clojure-lsp`), `defmethod` (82 in `clojure-lsp`), and `case` (31 / 49).
+
+### Project-wide CLI timings
+
+Measured with the release binary (`cljsound check <dir> --mode <mode> --output json`,
+1 warm-up + median of 5 runs on Linux x86-64):
+
+| Repository | Scope | Files | Diagnostics (parallel / standalone) | Median (parallel) | Median (standalone) |
+| --- | --- | ---: | --- | ---: | ---: |
+| `clojure-lsp` | `lib/src` (`8633c3d8`) | 68 | 0 / 0 | 115.4 ms | 94.5 ms |
+| `clojure/clojure` | `src/clj` (`979233bb`) | 49 | 0 / 0 | 95.5 ms | 100.4 ms |
+| `leanfran` | `langs/Clojure/src/leanfran` (`e10704ff`) | 7 | 0 / 0 | 36.6 ms | 41.0 ms |
