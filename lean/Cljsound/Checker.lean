@@ -62,7 +62,8 @@ def child (span : Span) (a : Inference) : Inference :=
 
 def contextArg : CoreExpr → Bool
   | .at span e => span.start < span.stop && contextArg e
-  | .seq _ e | .collection _ e | .numericIdentity _ e | .inc e | .someQ e => contextArg e
+  | .seq _ e | .collection _ e | .numericIdentity _ e | .destructMap e | .inc e | .someQ e =>
+    contextArg e
   | .entry _ a b | .vectorCons a b | .conj a b | .numeric _ a b => contextArg a || contextArg b
   | .assoc m k v => contextArg m || contextArg k || contextArg v
   | .var _ | .get .. | .ifE .. | .letE .. => true
@@ -104,8 +105,11 @@ def infer (env : TEnv) : CoreExpr → Inference
   | .unchecked why => result (.unchecked why)
   | .assumeInputs inputs body =>
     { result (.unchecked "definition") with
-      findings := (infer (inputs.map some) body).findings.map
+      findings := (infer inputs body).findings.map
         Finding.markContract }
+  | .destructMap arg => withType (infer env arg) fun ty =>
+    if maySeq ty then result (.unchecked "seq-map-destructuring")
+    else result (.accepted ty)
   | .wrongArity op count =>
     { result (.definiteTypeError (op ++ "-arity:" ++ toString count) none none) with
         diagnostic := true }
@@ -201,6 +205,7 @@ def infer (env : TEnv) : CoreExpr → Inference
     let checked := withType a fun m => withType b fun k => withType c fun d =>
         if mayIndexString m k then result (.unchecked "indexed-string-get")
         else if mayIndexVector m k then result (.unchecked "indexed-vector-get")
+        else if mayLookupOpenMap m k then result (.unchecked "open-map-key")
         else result (.accepted (getTy m d k))
     { checked with findings := a.findings ++ b.findings ++ c.findings }
 
@@ -221,9 +226,9 @@ def limitVerdict : Verdict → Verdict
 def checkExpr (env : TEnv) (expr : CoreExpr) : Verdict :=
   limitVerdict (infer env expr).verdict
 
-theorem assumeInputs_findings (env : TEnv) (inputs : List Ty) (body : CoreExpr) :
+theorem assumeInputs_findings (env : TEnv) (inputs : TEnv) (body : CoreExpr) :
     (infer env (.assumeInputs inputs body)).findings =
-      (infer (inputs.map some) body).findings.map
+      (infer inputs body).findings.map
         (fun finding => { finding with contract := true }) := rfl
 
 end Cljsound

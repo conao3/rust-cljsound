@@ -182,6 +182,7 @@ fn display_type(ty: &Ty) -> String {
         Ty::Vector { elem } => format!("Vector ({})", display_type(elem)),
         Ty::Seq { elem } => format!("Seq ({})", display_type(elem)),
         Ty::HmapNil => "{}".into(),
+        Ty::HmapOpen => "{..}".into(),
         Ty::HmapCons { .. } => {
             let mut fields = BTreeMap::new();
             let mut rest = ty;
@@ -194,11 +195,14 @@ fn display_type(ty: &Ty) -> String {
                 fields.entry(key).or_insert_with(|| display_type(value));
                 rest = tail;
             }
-            let fields: Vec<_> = fields
+            let mut parts: Vec<_> = fields
                 .into_iter()
                 .map(|(k, v)| format!(":{k} {v}"))
                 .collect();
-            format!("{{{}}}", fields.join(", "))
+            if matches!(rest, Ty::HmapOpen) {
+                parts.push("..".into());
+            }
+            format!("{{{}}}", parts.join(", "))
         }
         Ty::Union { .. } => {
             let mut branches = vec![ty];

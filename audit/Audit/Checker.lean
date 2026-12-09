@@ -29,7 +29,8 @@ private def genExpr : Nat → Gen CoreExpr
       .get a b c, .entry "n" a .emptyMap, .letE ⟨1, 2⟩ a b,
       .seq a b, .wrongArity "inc" 2, .collection collection a,
       .numeric numeric a b, .vectorCons a .emptyVector, .conj a b, .assoc a (.kw "n") c,
-      .assumeInputs [.int64] a, .numericIdentity false a, .numericIdentity true a] (by simp)
+      .assumeInputs [some .int64] a, .destructMap a, .numericIdentity false a,
+      .numericIdentity true a] (by simp)
 
 instance : Arbitrary CoreExpr where
   arbitrary := genExpr 2
@@ -37,14 +38,15 @@ instance : Arbitrary CoreExpr where
 instance : Shrinkable CoreExpr where
   shrink
     | .at _ a | .inc a | .someQ a | .collection _ a | .assumeInputs _ a
-    | .numericIdentity _ a => [a]
+    | .destructMap a | .numericIdentity _ a => [a]
     | .ifE a b c | .get a b c | .assoc a b c => [a, b, c]
     | .entry _ a b | .letE _ a b | .seq a b | .numeric _ a b | .vectorCons a b
     | .conj a b => [a, b]
     | _ => []
 
 private def genTy : Nat → Gen Ty
-  | 0 => Gen.elements [.never, .nil, .bool, .int64, .str, .kw, .kwLit "n", .hmapNil] (by decide)
+  | 0 => Gen.elements [.never, .nil, .bool, .int64, .str, .kw, .kwLit "n", .hmapNil, .hmapOpen]
+      (by decide)
   | fuel + 1 => do
     let a ← genTy fuel
     let b ← genTy fuel
@@ -75,6 +77,7 @@ theorem contextArg_examples :
     contextArg (.letE ⟨0, 0⟩ .nil .nil) = true ∧
     contextArg (.seq .nil (.var 0)) = true ∧
     contextArg (.collection .first (.var 0)) = true ∧
+    contextArg (.destructMap (.var 0)) = true ∧
     contextArg (.numericIdentity false (.var 0)) = true ∧
     contextArg (.inc (.var 0)) = true ∧
     contextArg (.inc (.int64 0)) = false ∧
@@ -137,3 +140,16 @@ theorem numericIdentityResult_examples :
           (some (.union .str .nil)) (some (.union .int64 .nil))) with diagnostic := true } := by decide
 
 #assay numericIdentityResult using numericIdentityResult_examples
+
+theorem openMapLookup_examples :
+    maySeq (.seq .int64) = true ∧
+    maySeq (.union .int64 (.seq .str)) = true ∧
+    maySeq (.hmapCons "a" .int64 .hmapOpen) = false ∧
+    mayLookupOpenMap (.hmapCons "a" .int64 .hmapOpen) (.kwLit "a") = false ∧
+    mayLookupOpenMap (.hmapCons "a" .int64 .hmapOpen) (.kwLit "b") = true ∧
+    mayLookupOpenMap (.hmapCons "a" .int64 .hmapOpen) .kw = true ∧
+    mayLookupOpenMap (.hmapCons "a" .int64 .hmapNil) (.kwLit "b") = false ∧
+    mayLookupOpenMap (.hmapCons "a" .int64 .hmapOpen) .never = false := by decide
+
+#assay maySeq using openMapLookup_examples
+#assay mayLookupOpenMap using openMapLookup_examples

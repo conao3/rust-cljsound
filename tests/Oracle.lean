@@ -82,6 +82,20 @@ private def casesToCompare : List (String × CoreExpr) :=
   , ("lt-arity", .wrongArity "<" 0)
   , ("contract-present-key", .inc (lookup (withN (.int64 0))))
   , ("contract-absent-key", .inc (.get (withN (.int64 0)) (.kw "typo") .nil))
+  , ("destruct-map-key", .letE ⟨0, 0⟩ (.destructMap (withN (.int64 7)))
+      (.letE ⟨0, 0⟩ (lookup (.var 0)) (.inc (.var 0))))
+  , ("destruct-map-or-absent", .letE ⟨0, 0⟩ (.destructMap .emptyMap)
+      (.letE ⟨0, 0⟩ (.get (.var 0) n (.int64 5)) (.inc (.var 0))))
+  , ("destruct-map-or-present-nil", .letE ⟨0, 0⟩ (.destructMap (withN .nil))
+      (.letE ⟨0, 0⟩ (.get (.var 0) n (.int64 5)) (.inc (.var 0))))
+  , ("destruct-map-as", .letE ⟨0, 0⟩ (.destructMap (withN (.int64 3)))
+      (.letE ⟨0, 0⟩ (.var 0) (.inc (lookup (.var 0)))))
+  , ("when-true", .ifE (.bool true) (.inc (.int64 2)) .nil)
+  , ("when-false", .ifE (.bool false) (.inc .nil) .nil)
+  , ("when-not-false", .ifE (.bool false) .nil (.inc (.int64 2)))
+  , ("and-short-circuit", .letE ⟨0, 0⟩ (.bool false) (.ifE (.var 0) (.inc .nil) (.var 0)))
+  , ("or-first-truthy", .letE ⟨0, 0⟩ (.int64 9) (.ifE (.var 0) (.var 0) (.str "fallback")))
+  , ("or-second", .letE ⟨0, 0⟩ .nil (.ifE (.var 0) (.var 0) (.int64 9)))
   ]
 
 private def observe : Outcome → String

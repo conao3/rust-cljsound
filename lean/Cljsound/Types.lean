@@ -96,6 +96,30 @@ def mayIndexVector (map key : Ty) : Bool :=
   | .all | .mixed => true
   | _ => false
 
+def maySeq : Ty → Bool
+  | .seq _ => true
+  | .union l r => maySeq l || maySeq r
+  | _ => false
+
+def lookupHitsOpen (key : String) : Ty → Bool
+  | .hmapOpen => true
+  | .hmapCons k _ rest => if key == k then false else lookupHitsOpen key rest
+  | .union l r => lookupHitsOpen key l || lookupHitsOpen key r
+  | _ => false
+
+def mayHaveOpenMap : Ty → Bool
+  | .hmapOpen => true
+  | .hmapCons _ _ rest => mayHaveOpenMap rest
+  | .union l r => mayHaveOpenMap l || mayHaveOpenMap r
+  | _ => false
+
+def mayLookupOpenMap (map key : Ty) : Bool :=
+  match key with
+  | .never => false
+  | .kwLit k => lookupHitsOpen k map
+  | .union l r => mayLookupOpenMap map l || mayLookupOpenMap map r
+  | _ => mayHaveOpenMap map
+
 def collectionTy (op : CollectionOp) : Ty → Option Ty
   | .never => some .never
   | .union l r => do
@@ -111,7 +135,7 @@ def collectionTy (op : CollectionOp) : Ty → Option Ty
     | .rest => .seq elem
     | .next => join (.seq elem) .nil
     | .count => .int64)
-  | .str | .hmapNil | .hmapCons .. =>
+  | .str | .hmapNil | .hmapOpen | .hmapCons .. =>
     match op with | .count => some .int64 | _ => none
   | _ => none
 
@@ -155,6 +179,7 @@ def mapShape : Ty → Bool
 -- only when testing the result of the two-argument lookup.
 def refineLookup (key : String) (onlyNil : Bool) : Ty → Ty
   | .never => .never
+  | .hmapOpen => .hmapOpen
   | .union l r => join (refineLookup key onlyNil l) (refineLookup key onlyNil r)
   | .hmapCons k value rest =>
     if key == k then

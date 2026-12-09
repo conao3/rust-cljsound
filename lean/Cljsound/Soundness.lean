@@ -12,6 +12,7 @@ def HasType (v : Val) : Ty → Prop
   | .kw => ∃ k, v = .kw k
   | .kwLit k => v = .kw k
   | .hmapNil => v = .hmap []
+  | .hmapOpen => ∃ entries, v = .hmap entries
   | .hmapCons key field rest => ∃ value entries,
     v = .hmap ((key, value) :: entries) ∧ HasType value field ∧
     HasType (.hmap entries) rest
@@ -86,59 +87,67 @@ theorem keepFalsy_sound {t : Ty} {v : Val}
   | _ => cases v <;> simp_all [keepFalsy, HasType, Val.truthy]
 
 theorem lookupTy_sound {v d : Val} {t dt : Ty} (k : String)
-    (hv : HasType v t) (hd : HasType d dt) :
+    (hv : HasType v t) (hd : HasType d dt) (hOpen : lookupHitsOpen k t = false) :
     HasType (getValue v (.kw k) d) (lookupTy k dt t) := by
   induction t generalizing v with
   | never => contradiction
+  | hmapOpen => simp [lookupHitsOpen] at hOpen
   | union l r il ir =>
+    simp [lookupHitsOpen] at hOpen
     simpa [lookupTy] using
       (show HasType (getValue v (.kw k) d) (lookupTy k dt l) ∨
           HasType (getValue v (.kw k) d) (lookupTy k dt r) from
-        hv.elim (fun h => .inl (il h)) (fun h => .inr (ir h)))
+        hv.elim (fun h => .inl (il h hOpen.1)) (fun h => .inr (ir h hOpen.2)))
   | hmapCons key field rest _ ih =>
     obtain ⟨value, entries, rfl, hValue, hRest⟩ := hv
     by_cases h : k = key
     · simp [lookupTy, getValue, List.lookup, h, hValue]
     · have he : (k == key) = false := beq_eq_false_iff_ne.mpr h
-      simpa [lookupTy, getValue, List.lookup, he] using ih hRest
+      simp [lookupHitsOpen, he] at hOpen
+      simpa [lookupTy, getValue, List.lookup, he] using ih hRest hOpen
   | _ => cases v <;> simp_all [lookupTy, getValue, HasType]
 
 theorem anyKeyTy_sound {v d : Val} {t dt : Ty} (k : String)
-    (hv : HasType v t) (hd : HasType d dt) :
+    (hv : HasType v t) (hd : HasType d dt) (hOpen : mayHaveOpenMap t = false) :
     HasType (getValue v (.kw k) d) (anyKeyTy dt t) := by
   induction t generalizing v with
   | never => contradiction
+  | hmapOpen => simp [mayHaveOpenMap] at hOpen
   | union l r il ir =>
+    simp [mayHaveOpenMap] at hOpen
     simpa [anyKeyTy] using
       (show HasType (getValue v (.kw k) d) (anyKeyTy dt l) ∨
           HasType (getValue v (.kw k) d) (anyKeyTy dt r) from
-        hv.elim (fun h => .inl (il h)) (fun h => .inr (ir h)))
+        hv.elim (fun h => .inl (il h hOpen.1)) (fun h => .inr (ir h hOpen.2)))
   | hmapCons key field rest _ ih =>
     obtain ⟨value, entries, rfl, hValue, hRest⟩ := hv
+    simp [mayHaveOpenMap] at hOpen
     by_cases h : k = key
     · simp [anyKeyTy, getValue, List.lookup, h, hValue]
     · have he : (k == key) = false := beq_eq_false_iff_ne.mpr h
       simpa [anyKeyTy, getValue, List.lookup, he] using
-        Or.inr (a := HasType (getValue (.hmap entries) (.kw k) d) field) (ih hRest)
+        Or.inr (a := HasType (getValue (.hmap entries) (.kw k) d) field) (ih hRest hOpen)
   | _ => cases v <;> simp_all [anyKeyTy, getValue, HasType]
 
 theorem getTy_sound {v k d : Val} {t kt dt : Ty}
-    (hv : HasType v t) (hk : HasType k kt) (hd : HasType d dt) :
+    (hv : HasType v t) (hk : HasType k kt) (hd : HasType d dt)
+    (hOpen : mayLookupOpenMap t kt = false) :
     HasType (getValue v k d) (getTy t dt kt) := by
   induction kt with
   | never => contradiction
   | union l r il ir =>
+    simp [mayLookupOpenMap] at hOpen
     simpa [getTy] using
       (show HasType (getValue v k d) (getTy t dt l) ∨
           HasType (getValue v k d) (getTy t dt r) from
-        hk.elim (fun h => .inl (il h)) (fun h => .inr (ir h)))
+        hk.elim (fun h => .inl (il h hOpen.1)) (fun h => .inr (ir h hOpen.2)))
   | kw =>
     obtain ⟨key, rfl⟩ := hk
-    exact anyKeyTy_sound key hv hd
+    exact anyKeyTy_sound key hv hd hOpen
   | kwLit key =>
     change k = .kw key at hk
     subst k
-    exact lookupTy_sound key hv hd
+    exact lookupTy_sound key hv hd hOpen
   | _ =>
     have ht : t ≠ .never := by
       intro h
@@ -151,6 +160,7 @@ theorem refineLookup_sound {v : Val} {t : Ty} (key : String) {onlyNil : Bool}
     HasType v (refineLookup key onlyNil t) := by
   induction t generalizing v with
   | never => contradiction
+  | hmapOpen => simpa [refineLookup] using hv
   | union l r il ir =>
     simpa [refineLookup] using
       (show HasType v (refineLookup key onlyNil l) ∨
@@ -373,6 +383,11 @@ theorem collectionValue_sound {op : CollectionOp} {val : Val} {input output : Ty
     cases op <;> simp [collectionTy] at h
     subst output
     exact ⟨_, rfl⟩
+  | hmapOpen =>
+    obtain ⟨entries, rfl⟩ := hv
+    cases op <;> simp [collectionTy] at h
+    subst output
+    exact ⟨_, rfl⟩
   | hmapCons =>
     obtain ⟨v, entries, rfl, _, _⟩ := hv
     cases op <;> simp [collectionTy] at h
@@ -465,6 +480,7 @@ private theorem assocEntries_sound {key : String} {entries : List (String × Val
       exact ⟨old, _, by simp [assocEntries, hk], hh, ih hr ht⟩
     · subst out
       exact ⟨v, tail, by simp [assocEntries, hk], hv, hr⟩
+  | hmapOpen => simp [assocTy] at ht
   | _ => simp [HasType] at hm
 
 theorem assocValue_sound {key : String} {map v : Val} {a b out : Ty}
@@ -523,6 +539,25 @@ theorem mayVector_sound {t : Ty} {items : List Val} (h : HasType (.vector items)
   | vector => rfl
   | _ => simp [HasType] at h
 
+theorem maySeq_sound {t : Ty} {items : List Val} (h : HasType (.seq items) t) :
+    maySeq t = true := by
+  induction t with
+  | union l r il ir =>
+    rcases h with h | h
+    · simp [maySeq, il h]
+    · simp [maySeq, ir h]
+  | seq => rfl
+  | _ => simp [HasType] at h
+
+theorem destructMapValue_sound {v : Val} {t : Ty}
+    (hv : HasType v t) (hSeq : maySeq t = false) :
+    Safe (destructMapValue v) t := by
+  cases v with
+  | seq items =>
+    have hs := maySeq_sound hv
+    simp [hs] at hSeq
+  | _ => simpa [destructMapValue, Safe] using hv
+
 private theorem numericIdentity_classify {v : Val} {t : Ty} (h : HasType v t) :
     let c := numericIdentityCoverage t
     c ≠ .empty ∧ (c = .all → v.isNumericIdentity = true) ∧
@@ -549,9 +584,10 @@ private theorem numericIdentityResult_sound {multiply contextual : Bool} {t ty :
 
 theorem getOutcome_sound {m k d : Val} {mt kt dt : Ty}
     (hm : HasType m mt) (hk : HasType k kt) (hd : HasType d dt)
-    (hIndex : mayIndexString mt kt = false) (hVector : mayIndexVector mt kt = false) :
+    (hIndex : mayIndexString mt kt = false) (hVector : mayIndexVector mt kt = false)
+    (hOpen : mayLookupOpenMap mt kt = false) :
     Safe (getOutcome m k d) (getTy mt dt kt) := by
-  have h := getTy_sound hm hk hd
+  have h := getTy_sound hm hk hd hOpen
   cases m <;> cases k <;> try exact h
   case str.int64 s i =>
     have hs := mayString_sound hm
@@ -595,6 +631,13 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
   induction expr generalizing tenv venv ty with
   | «at» _ e ih => exact ih hEnv hc
   | unchecked | wrongArity | assumeInputs => simp [infer, result] at hc
+  | destructMap arg ia =>
+    cases ha : (infer tenv arg).verdict <;>
+      simp [infer, withType, ha, blocked, result] at hc
+    rename_i a
+    cases hs : maySeq a <;> simp [hs] at hc
+    subst ty
+    exact safe_bind (ia hEnv ha) fun _ hv _ => destructMapValue_sound hv hs
   | nil | bool | int64 | str | kw | emptyMap =>
     injection hc with eq
     subst ty
@@ -721,14 +764,16 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
     rename_i m k d
     cases hi : mayIndexString m k <;> simp [hi] at hc
     cases hv : mayIndexVector m k <;> simp [hv] at hc
+    cases ho : mayLookupOpenMap m k <;> simp [ho] at hc
     subst ty
     exact safe_bind (im hEnv hm) fun _ hmv _ =>
       safe_bind (ik hEnv hk) fun _ hkv _ =>
-        safe_bind (id hEnv hd) fun _ hdv _ => getOutcome_sound hmv hkv hdv hi hv
+        safe_bind (id hEnv hd) fun _ hdv _ => getOutcome_sound hmv hkv hdv hi hv ho
 
 def FreeIn (i : Nat) : CoreExpr → Prop
   | .var j => i = j
-  | .at _ expr | .someQ expr | .inc expr | .collection _ expr | .numericIdentity _ expr =>
+  | .at _ expr | .someQ expr | .inc expr | .collection _ expr | .numericIdentity _ expr
+  | .destructMap expr =>
     FreeIn i expr
   | .entry _ l r | .seq l r | .vectorCons l r | .numeric _ l r | .conj l r =>
     FreeIn i l ∨ FreeIn i r
@@ -757,7 +802,8 @@ private theorem infer_congr (expr : CoreExpr) {l r : TEnv}
     (h : ∀ i, FreeIn i expr → l[i]? = r[i]?) : infer l expr = infer r expr := by
   induction expr generalizing l r with
   | «at» span expr ih => simp [infer, ih h]
-  | inc arg ih | someQ arg ih | collection _ arg ih | numericIdentity _ arg ih =>
+  | inc arg ih | someQ arg ih | collection _ arg ih | numericIdentity _ arg ih
+  | destructMap arg ih =>
     simp [infer, ih h]
   | var i => simp [infer, h i rfl]
   | entry k a b ia ib | seq a b ia ib | vectorCons a b ia ib | numeric _ a b ia ib
@@ -824,9 +870,9 @@ theorem checkExpr_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty}
   intro fuel hFuel
   simpa only [eval, ite_eq_left hFuel] using run_sound expr hr (limitVerdict_accepted hc)
 
-theorem checkContractBody_sound (body : CoreExpr) {inputs : List Ty} {args : VEnv} {ty : Ty}
-    (hArgs : MatchesFreeEnv args (inputs.map some) body)
-    (hc : checkExpr (inputs.map some) body = .accepted ty) :
+theorem checkContractBody_sound (body : CoreExpr) {inputs : TEnv} {args : VEnv} {ty : Ty}
+    (hArgs : MatchesFreeEnv args inputs body)
+    (hc : checkExpr inputs body = .accepted ty) :
     ∀ fuel, body.cost ≤ fuel → Safe (eval fuel args body) ty :=
   checkExpr_sound body hArgs hc
 

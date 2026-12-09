@@ -126,10 +126,15 @@ def assocValue (map key value : Val) : Outcome :=
   | .hmap entries, .kw k => .ok (.hmap (assocEntries k value entries))
   | _, _ => .error (.unknown "assoc-input")
 
+def destructMapValue : Val → Outcome
+  | .seq _ => .error (.unknown "seq-map-destructuring")
+  | v => .ok v
+
 def run (env : VEnv) : CoreExpr → Outcome
   | .at _ e => run env e
   | .unchecked reason => .error (.unknown reason)
   | .assumeInputs .. => .error (.unknown "definition")
+  | .destructMap arg => (run env arg).bind destructMapValue
   | .wrongArity op _ => .error (.typeError op)
   | .nil => .ok .nil
   | .bool b => .ok (.bool b)
@@ -163,7 +168,8 @@ def run (env : VEnv) : CoreExpr → Outcome
     (run env key).bind fun k => (run env fallback).bind (getOutcome m k)
 
 def CoreExpr.cost : CoreExpr → Nat
-  | .at _ e | .someQ e | .inc e | .collection _ e | .numericIdentity _ e => e.cost + 1
+  | .at _ e | .someQ e | .inc e | .collection _ e | .numericIdentity _ e | .destructMap e =>
+    e.cost + 1
   | .entry _ l r | .vectorCons l r | .numeric _ l r | .conj l r | .seq l r | .letE _ l r =>
     max l.cost r.cost + 1
   | .get a b c | .ifE a b c | .assoc a b c => max a.cost (max b.cost c.cost) + 1

@@ -69,7 +69,17 @@
    ["add-type-error" '(+ "7" 2)]
    ["lt-arity" '(<)]
    ["contract-present-key" '(inc (:n {:n 0}))]
-   ["contract-absent-key" '(inc (:typo {:n 0}))]])
+   ["contract-absent-key" '(inc (:typo {:n 0}))]
+   ["destruct-map-key" '(let [{:keys [n]} {:n 7}] (inc n))]
+   ["destruct-map-or-absent" '(let [{:keys [n] :or {n 5}} {}] (inc n))]
+   ["destruct-map-or-present-nil" '(let [{:keys [n] :or {n 5}} {:n nil}] (inc n))]
+   ["destruct-map-as" '(let [{:keys [n] :as m} {:n 3}] (inc (:n m)))]
+   ["when-true" '(when true (inc 2))]
+   ["when-false" '(when false (inc nil))]
+   ["when-not-false" '(when-not false (inc 2))]
+   ["and-short-circuit" '(and false (inc nil))]
+   ["or-first-truthy" '(or 9 "fallback")]
+   ["or-second" '(or nil 9)]])
 
 (defn arity-outcome [form]
   (str "type-error:" (if (keyword? (first form)) "keyword lookup" (first form))))

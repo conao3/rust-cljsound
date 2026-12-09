@@ -120,13 +120,234 @@ fn closed_malli_input_contract_labels_hover_and_flags_absent_keys() {
     for non_contract in [
         String::new(),
         schema.replace("true", "false"),
-        schema.replace("[:line :int]", "[:line {:optional true} :int]"),
         schema.replace(":cat", ":*"),
         format!("{schema}\n"),
     ] {
         let doc = Document::check(format!("{non_contract}{source}"), 1).unwrap();
         assert!(doc.diagnostics(Mode::Standalone).is_empty());
     }
+}
+
+#[test]
+fn let_and_defn_map_destructuring_infers_types_and_flags_errors() {
+    let ok = Document::check(
+        "(let [{:keys [line character]} {:line 1 :character 2}] (+ line character))".into(),
+        1,
+    )
+    .unwrap();
+    assert!(ok.diagnostics(Mode::Standalone).is_empty());
+    assert_eq!(
+        ok.hover(Position {
+            line: 0,
+            character: 0
+        })
+        .unwrap()
+        .contents
+        .value,
+        "Int64"
+    );
+
+    // :or default fills in absent key, but does NOT replace an explicit nil value
+    let or_absent = Document::check(
+        "(let [{:keys [port] :or {port 8080}} {}] (inc port))".into(),
+        1,
+    )
+    .unwrap();
+    assert!(or_absent.diagnostics(Mode::Standalone).is_empty());
+    assert_eq!(
+        or_absent
+            .hover(Position {
+                line: 0,
+                character: 0
+            })
+            .unwrap()
+            .contents
+            .value,
+        "Int64"
+    );
+
+    let or_nil = Document::check(
+        "(let [{:keys [port] :or {port 8080}} {:port nil}] (inc port))".into(),
+        1,
+    )
+    .unwrap();
+    for mode in [Mode::Parallel, Mode::Standalone] {
+        let diags = or_nil.diagnostics(mode);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, "definite-type-error");
+    }
+
+    // :as binding and namespaced/nested keys
+    let nested = Document::check(
+        "(let [{{:keys [line]} :start :as r} {:start {:line 3}}] (inc line))".into(),
+        1,
+    )
+    .unwrap();
+    assert!(nested.diagnostics(Mode::Standalone).is_empty());
+    assert_eq!(
+        nested
+            .hover(Position {
+                line: 0,
+                character: 0
+            })
+            .unwrap()
+            .contents
+            .value,
+        "Int64"
+    );
+
+    let as_and_ns = Document::check(
+        "(let [{:foo/keys [n] :as m} {:foo/n 4}] (+ n (:foo/n m)))".into(),
+        1,
+    )
+    .unwrap();
+    assert!(as_and_ns.diagnostics(Mode::Standalone).is_empty());
+    assert_eq!(
+        as_and_ns
+            .hover(Position {
+                line: 0,
+                character: 0
+            })
+            .unwrap()
+            .contents
+            .value,
+        "Int64"
+    );
+
+    // Seq input to map destructuring remains unchecked (sound)
+    let seq_input = Document::check("(let [{:keys [a]} (rest [:a 1])] (inc a))".into(), 1).unwrap();
+    assert!(seq_input.diagnostics(Mode::Standalone).is_empty());
+}
+
+#[test]
+fn when_let_and_control_forms_propagate_narrowing_through_destructuring() {
+    let ok = Document::check(
+        "(let [flag false] (when-let [{:keys [n]} (if flag {:n 7} nil)] (inc n)))".into(),
+        1,
+    )
+    .unwrap();
+    assert!(ok.diagnostics(Mode::Standalone).is_empty());
+
+    let bad = Document::check(
+        "(let [flag false] (when-let [{:keys [n]} (if flag {:n \"s\"} nil)] (inc n)))".into(),
+        1,
+    )
+    .unwrap();
+    assert_eq!(bad.diagnostics(Mode::Parallel).len(), 1);
+    assert_eq!(
+        bad.diagnostics(Mode::Parallel)[0].code,
+        "definite-type-error"
+    );
+
+    let narrowed = Document::check(
+        "(let [x (if false 1 nil)] [(when (some? x) (inc x)) (if-not (some? x) 0 (inc x))])".into(),
+        1,
+    )
+    .unwrap();
+    assert!(narrowed.diagnostics(Mode::Standalone).is_empty());
+
+    let vec_dest = Document::check(
+        "(let [[a & more :as v] [1 2 3]] (if (some? a) (+ a (count v)) (count more)))".into(),
+        1,
+    )
+    .unwrap();
+    assert!(vec_dest.diagnostics(Mode::Standalone).is_empty());
+    assert_eq!(
+        vec_dest
+            .hover(Position {
+                line: 0,
+                character: 0
+            })
+            .unwrap()
+            .contents
+            .value,
+        "Int64"
+    );
+}
+
+#[test]
+fn malli_attr_map_metadata_and_arrow_schemas_type_destructured_defn() {
+    // 1. {:malli/schema ...} in defn attr-map with {:keys [...]} destructuring
+    let attr_source = concat!(
+        "(defn position->row-col\n",
+        "  \"Converts LSP position.\"\n",
+        "  {:malli/schema [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] [:vector :int]]}\n",
+        "  [{:keys [lin character]}]\n",
+        "  [(inc lin) (inc character)])",
+    );
+    let doc = Document::check(attr_source.into(), 1).unwrap();
+    for mode in [Mode::Parallel, Mode::Standalone] {
+        let diags = doc.diagnostics(mode);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, "definite-type-error");
+        assert!(
+            diags[0]
+                .message
+                .contains("(under the Malli input contract)")
+        );
+    }
+
+    // 2. ^{:malli/schema ...} reader metadata on defn symbol
+    let meta_source = concat!(
+        "(defn ^:private ^{:malli/schema [:=> [:cat [:map [:name :string] [:count :int]]] :int]} bad-count\n",
+        "  [{:keys [name count]}]\n",
+        "  (+ name count))",
+    );
+    let doc = Document::check(meta_source.into(), 1).unwrap();
+    assert_eq!(doc.diagnostics(Mode::Parallel).len(), 1);
+    assert_eq!(
+        doc.diagnostics(Mode::Parallel)[0].code,
+        "definite-type-error"
+    );
+
+    // 3. (m/=> fn-name schema) placed AFTER defn, with open map and :any param
+    let arrow_source = concat!(
+        "(ns app.core (:require [malli.core :as m]))\n",
+        "(defn handle [db {:keys [name age unknown]}]\n",
+        "  [(inc name) (inc age) (inc unknown)])\n",
+        "(m/=> handle [:=> [:cat :any [:map [:name :string] [:age :int]]] :any])",
+    );
+    let doc = Document::check(arrow_source.into(), 1).unwrap();
+    let diags = doc.diagnostics(Mode::Parallel);
+    // Only (inc name) fails: age is Int64 (ok), unknown is unchecked on open map (no false positive)
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].code, "definite-type-error");
+    assert_eq!(diags[0].range.start.line, 2);
+
+    // 4. Non-malli alias `m` must NOT be treated as malli.core/=>
+    let non_malli = concat!(
+        "(ns app.core (:require [other.lib :as m]))\n",
+        "(defn handle [x] (inc x))\n",
+        "(m/=> handle [:=> [:cat :string] :any])",
+    );
+    let doc = Document::check(non_malli.into(), 1).unwrap();
+    assert!(doc.diagnostics(Mode::Standalone).is_empty());
+
+    // 5. Optional key in closed map triggers possible-type-error unless guarded
+    let optional_source = concat!(
+        "(defn f\n",
+        "  {:malli/schema [:=> [:cat [:map {:closed true} [:line {:optional true} :int]]] :any]}\n",
+        "  [p]\n",
+        "  [(inc (:line p)) (when-some [l (:line p)] (inc l)) (inc (:lin p))])",
+    );
+    let doc = Document::check(optional_source.into(), 1).unwrap();
+    let diags = doc.diagnostics(Mode::Parallel);
+    assert_eq!(diags.len(), 2);
+    assert_eq!(diags[0].code, "possible-type-error");
+    assert_eq!(diags[1].code, "definite-type-error");
+
+    // 6. Multi-arity defn with [:function ...] Malli schema
+    let multi_arity = concat!(
+        "(defn step\n",
+        "  {:malli/schema [:function [:=> [:cat :int] :int] [:=> [:cat :string :int] :int]]}\n",
+        "  ([x] (inc x))\n",
+        "  ([s n] (+ s n)))",
+    );
+    let doc = Document::check(multi_arity.into(), 1).unwrap();
+    let diags = doc.diagnostics(Mode::Parallel);
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].range.start.line, 3);
+    assert_eq!(diags[0].code, "definite-type-error");
 }
 
 #[test]

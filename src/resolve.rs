@@ -10,9 +10,39 @@ use crate::parse::{ParsedSource, clojure_parser};
 
 const MAX_DEPTH: usize = 48;
 const MAX_SEQUENCE: usize = 48;
+const MAX_DESTRUCTURED_BINDINGS: usize = 128;
 const CORE: &[&str] = &[
-    "let", "when-let", "if-let", "if-some", "loop", "cond", "inc", "get", "some?", "defn", "defn-",
-    "first", "rest", "next", "count", "assoc", "conj", "+", "-", "*", "<", "<=", ">", ">=", "==",
+    "let",
+    "when",
+    "when-not",
+    "if-not",
+    "when-let",
+    "when-some",
+    "if-let",
+    "if-some",
+    "and",
+    "or",
+    "loop",
+    "cond",
+    "inc",
+    "get",
+    "some?",
+    "defn",
+    "defn-",
+    "first",
+    "rest",
+    "next",
+    "count",
+    "assoc",
+    "conj",
+    "+",
+    "-",
+    "*",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "==",
 ];
 
 pub fn resolve(parsed: &ParsedSource<'_>) -> Vec<Expr> {
@@ -21,7 +51,16 @@ pub fn resolve(parsed: &ParsedSource<'_>) -> Vec<Expr> {
         source: parsed.source(),
         excluded: HashSet::new(),
         all_excluded: false,
+        aliases: HashMap::new(),
+        malli_refer_arrow: false,
+        malli_schemas: HashMap::new(),
     };
+    for &form in &top_level {
+        resolver.scan_malli_ns(form);
+    }
+    for &form in &top_level {
+        resolver.scan_malli_arrow(form);
+    }
     top_level
         .into_iter()
         .map(|form| {
@@ -35,11 +74,117 @@ struct Resolver<'a> {
     source: &'a str,
     excluded: HashSet<&'a str>,
     all_excluded: bool,
+    aliases: HashMap<&'a str, &'a str>,
+    malli_refer_arrow: bool,
+    malli_schemas: HashMap<&'a str, Node<'a>>,
+}
+
+#[derive(Default)]
+struct ContractSpec {
+    arities: HashMap<usize, Vec<Option<Ty>>>,
+}
+
+impl ContractSpec {
+    fn for_arity(&self, arity: usize) -> Option<Vec<Option<Ty>>> {
+        let inputs = self.arities.get(&arity)?;
+        inputs.iter().any(Option::is_some).then(|| inputs.clone())
+    }
 }
 
 impl<'a> Resolver<'a> {
     fn text(&self, n: Node<'_>) -> &'a str {
         &self.source[n.byte_range()]
+    }
+
+    fn scan_malli_ns(&mut self, form: Node<'a>) {
+        if form.kind() != "list_lit" || form.has_error() {
+            return;
+        }
+        let parts = namespace_forms(form);
+        let Some("ns" | "clojure.core/ns") = parts.first().and_then(|n| self.symbol(*n)) else {
+            return;
+        };
+        for clause in parts.get(2..).unwrap_or_default() {
+            if clause.kind() != "list_lit" {
+                continue;
+            }
+            let opts = namespace_forms(*clause);
+            if opts.first().map(|n| self.text(*n)) != Some(":require") {
+                continue;
+            }
+            let mut pending: Vec<(Option<&'a str>, Node<'a>)> =
+                opts[1..].iter().map(|&n| (None, n)).collect();
+            while let Some((prefix, spec)) = pending.pop() {
+                if !matches!(spec.kind(), "vec_lit" | "list_lit") {
+                    continue;
+                }
+                let spec_parts = namespace_forms(spec);
+                let Some(ns_sym) = spec_parts.first().and_then(|n| self.symbol(*n)) else {
+                    continue;
+                };
+                let args = spec_parts.get(1..).unwrap_or_default();
+                if args.first().is_some_and(|n| n.kind() != "kwd_lit") {
+                    for &child in args {
+                        pending.push((Some(ns_sym), child));
+                    }
+                    continue;
+                }
+                let is_malli_core = match prefix {
+                    Some(p) => p == "malli" && ns_sym == "core",
+                    None => ns_sym == "malli.core",
+                };
+                let options = args.as_chunks::<2>().0;
+                for pair in options {
+                    match self.text(pair[0]) {
+                        ":as" => {
+                            if let Some(alias) = self.binding(pair[1]) {
+                                let target = if is_malli_core { "malli.core" } else { ns_sym };
+                                self.aliases.insert(alias, target);
+                            }
+                        }
+                        ":refer" if is_malli_core => {
+                            if self.text(pair[1]) == ":all" {
+                                self.malli_refer_arrow = true;
+                            } else {
+                                for node in namespace_forms(pair[1]) {
+                                    if self.symbol(node) == Some("=>") {
+                                        self.malli_refer_arrow = true;
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    fn scan_malli_arrow(&mut self, form: Node<'a>) {
+        if form.kind() != "list_lit" || form.has_error() {
+            return;
+        }
+        let parts = forms(form);
+        if parts.len() != 3 {
+            return;
+        }
+        let Some(head) = self.symbol(parts[0]) else {
+            return;
+        };
+        let is_arrow = if let Some((ns, name)) = head.split_once('/') {
+            name == "=>"
+                && (ns == "malli.core"
+                    || self.aliases.get(ns) == Some(&"malli.core")
+                    || (ns == "m" && !self.aliases.contains_key("m")))
+        } else {
+            head == "=>" && self.malli_refer_arrow
+        };
+        if !is_arrow {
+            return;
+        }
+        if let Some(fn_name) = self.binding(parts[1]) {
+            self.malli_schemas.insert(fn_name, parts[2]);
+        }
     }
 
     fn namespace(&mut self, declarations: &[Node<'_>]) {
@@ -433,7 +578,31 @@ impl<'a> Resolver<'a> {
             }),
             ("assoc", _, _) => unchecked("assoc-unpaired-key"),
             ("let", _, _) => self.let_form(&nodes[1..], env, depth),
-            ("when-let" | "if-let" | "if-some", _, _) => {
+            ("when", _, 1..) => Expr::IfE {
+                test: Box::new(self.lower(nodes[1], env, depth)),
+                yes: Box::new(self.body(&nodes[2..], env, depth)),
+                no: Box::new(Expr::Nil),
+            },
+            ("when", _, _) => unchecked("invalid-when"),
+            ("when-not", _, 1..) => Expr::IfE {
+                test: Box::new(self.lower(nodes[1], env, depth)),
+                yes: Box::new(Expr::Nil),
+                no: Box::new(self.body(&nodes[2..], env, depth)),
+            },
+            ("when-not", _, _) => unchecked("invalid-when-not"),
+            ("if-not", _, 2 | 3) => Expr::IfE {
+                test: Box::new(self.lower(nodes[1], env, depth)),
+                yes: Box::new(
+                    nodes
+                        .get(3)
+                        .map_or(Expr::Nil, |n| self.lower(*n, env, depth)),
+                ),
+                no: Box::new(self.lower(nodes[2], env, depth)),
+            },
+            ("if-not", _, _) => unchecked("invalid-if-not"),
+            ("and", _, _) => self.logical(true, &nodes[1..], env, depth),
+            ("or", _, _) => self.logical(false, &nodes[1..], env, depth),
+            ("when-let" | "when-some" | "if-let" | "if-some", _, _) => {
                 self.binding_conditional(op, &nodes[1..], env, depth)
             }
             ("loop", _, _) => self.loop_form(&nodes[1..], env, depth),
@@ -596,6 +765,309 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    fn logical(
+        &self,
+        is_and: bool,
+        nodes: &[Node<'_>],
+        env: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Expr {
+        if nodes.len() > MAX_SEQUENCE {
+            return unchecked("argument-limit");
+        }
+        match nodes {
+            [] => {
+                if is_and {
+                    Expr::Bool { value: true }
+                } else {
+                    Expr::Nil
+                }
+            }
+            [only] => self.lower(*only, env, depth),
+            [head, rest @ ..] => {
+                let first = self.lower(*head, env, depth);
+                env.push("");
+                let tail = self.logical(is_and, rest, env, depth);
+                env.pop();
+                let var0 = Expr::Var {
+                    index: 0usize.into(),
+                };
+                let (yes, no) = if is_and { (tail, var0) } else { (var0, tail) };
+                Expr::LetE {
+                    binder: synthetic_span(),
+                    value: Box::new(first),
+                    body: Box::new(Expr::IfE {
+                        test: Box::new(Expr::Var {
+                            index: 0usize.into(),
+                        }),
+                        yes: Box::new(yes),
+                        no: Box::new(no),
+                    }),
+                }
+            }
+        }
+    }
+
+    fn push_destructure(
+        &self,
+        pat: Node<'_>,
+        init: Expr,
+        env: &mut Vec<&'a str>,
+        bindings: &mut Vec<(Span, Expr)>,
+        depth: usize,
+    ) -> bool {
+        if depth >= MAX_DEPTH || bindings.len() >= MAX_DESTRUCTURED_BINDINGS {
+            return false;
+        }
+        if let Some(name) = self.binding(pat) {
+            bindings.push((span(pat), init));
+            env.push(name);
+            return true;
+        }
+        let entries = forms(pat);
+        if has_splice(&entries) {
+            return false;
+        }
+        match pat.kind() {
+            "map_lit" => {
+                let (pairs, remainder) = entries.as_chunks::<2>();
+                if !remainder.is_empty() {
+                    return false;
+                }
+                let mut or_defaults: HashMap<&'a str, Node<'_>> = HashMap::new();
+                let mut as_binding: Option<(Span, &'a str)> = None;
+                for &[key, value] in pairs {
+                    match self.text(key) {
+                        ":or" => {
+                            if value.kind() != "map_lit" {
+                                return false;
+                            }
+                            let or_entries = forms(value);
+                            if has_splice(&or_entries) {
+                                return false;
+                            }
+                            let (or_pairs, or_rem) = or_entries.as_chunks::<2>();
+                            if !or_rem.is_empty() {
+                                return false;
+                            }
+                            for &[or_k, or_v] in or_pairs {
+                                let Some(name) = self.binding(or_k) else {
+                                    return false;
+                                };
+                                or_defaults.insert(name, or_v);
+                            }
+                        }
+                        ":as" => {
+                            let Some(name) = self.binding(value) else {
+                                return false;
+                            };
+                            as_binding = Some((span(value), name));
+                        }
+                        _ => {}
+                    }
+                }
+                let tmp_idx = env.len();
+                bindings.push((
+                    synthetic_span(),
+                    Expr::DestructMap {
+                        arg: Box::new(init),
+                    },
+                ));
+                env.push("");
+                if let Some((as_span, as_name)) = as_binding {
+                    bindings.push((as_span, var_at(env, tmp_idx)));
+                    env.push(as_name);
+                }
+                for &[key, value] in pairs {
+                    match self.text(key) {
+                        ":or" | ":as" => continue,
+                        raw if key.kind() == "kwd_lit" => {
+                            let Some(stripped) = raw.strip_prefix(':') else {
+                                return false;
+                            };
+                            let auto_resolved = stripped.starts_with(':');
+                            let (dir_ns, directive) =
+                                match stripped.trim_start_matches(':').rsplit_once('/') {
+                                    Some((ns, d)) => (Some(ns), d),
+                                    None => (None, stripped.trim_start_matches(':')),
+                                };
+                            if !matches!(directive, "keys" | "syms" | "strs")
+                                || value.kind() != "vec_lit"
+                            {
+                                return false;
+                            }
+                            let items = forms(value);
+                            if has_splice(&items) {
+                                return false;
+                            }
+                            for item in items {
+                                if bindings.len() >= MAX_DESTRUCTURED_BINDINGS {
+                                    return false;
+                                }
+                                if !matches!(item.kind(), "kwd_lit" | "sym_lit") {
+                                    return false;
+                                }
+                                let Some(name_node) = item.child_by_field_name("name") else {
+                                    return false;
+                                };
+                                let local_name = self.text(name_node);
+                                let val_expr = if directive == "keys" && !auto_resolved {
+                                    let item_raw = self.text(item);
+                                    if item.kind() == "kwd_lit" && item_raw.starts_with("::") {
+                                        unchecked("auto-resolved-keyword")
+                                    } else {
+                                        let kw_name = if let Some(item_ns) =
+                                            item.child_by_field_name("namespace")
+                                        {
+                                            format!("{}/{local_name}", self.text(item_ns))
+                                        } else if let Some(ns) = dir_ns {
+                                            format!("{ns}/{local_name}")
+                                        } else {
+                                            local_name.to_owned()
+                                        };
+                                        let fallback =
+                                            or_defaults.get(local_name).map_or(Expr::Nil, |&def| {
+                                                self.lower(def, env, depth + 1)
+                                            });
+                                        Expr::Get {
+                                            map: Box::new(var_at(env, tmp_idx)),
+                                            key: Box::new(Expr::Kw { name: kw_name }),
+                                            fallback: Box::new(fallback),
+                                        }
+                                    }
+                                } else {
+                                    unchecked("destructured-local")
+                                };
+                                bindings.push((span(item), val_expr));
+                                env.push(local_name);
+                            }
+                        }
+                        _ => {
+                            if let Some(kw_name) = self.keyword(value) {
+                                if let Some(local_name) = self.binding(key) {
+                                    let fallback = or_defaults
+                                        .get(local_name)
+                                        .map_or(Expr::Nil, |&def| self.lower(def, env, depth + 1));
+                                    bindings.push((
+                                        span(key),
+                                        Expr::Get {
+                                            map: Box::new(var_at(env, tmp_idx)),
+                                            key: Box::new(Expr::Kw {
+                                                name: kw_name.into(),
+                                            }),
+                                            fallback: Box::new(fallback),
+                                        },
+                                    ));
+                                    env.push(local_name);
+                                } else {
+                                    let nested_init = Expr::Get {
+                                        map: Box::new(var_at(env, tmp_idx)),
+                                        key: Box::new(Expr::Kw {
+                                            name: kw_name.into(),
+                                        }),
+                                        fallback: Box::new(Expr::Nil),
+                                    };
+                                    if !self.push_destructure(
+                                        key,
+                                        nested_init,
+                                        env,
+                                        bindings,
+                                        depth + 1,
+                                    ) {
+                                        return false;
+                                    }
+                                }
+                            } else {
+                                let mut names = Vec::new();
+                                if self.binding_names(key, &mut names, depth + 1).is_none() {
+                                    return false;
+                                }
+                                for name in names {
+                                    if bindings.len() >= MAX_DESTRUCTURED_BINDINGS {
+                                        return false;
+                                    }
+                                    bindings
+                                        .push((synthetic_span(), unchecked("destructured-local")));
+                                    env.push(name);
+                                }
+                            }
+                        }
+                    }
+                }
+                true
+            }
+            "vec_lit" => {
+                let tmp_idx = env.len();
+                bindings.push((synthetic_span(), init));
+                env.push("");
+                let mut tail_idx = tmp_idx;
+                let mut seen_positional = false;
+                let mut iter = entries.into_iter().peekable();
+                while let Some(entry) = iter.next() {
+                    if bindings.len() >= MAX_DESTRUCTURED_BINDINGS {
+                        return false;
+                    }
+                    match self.text(entry) {
+                        "&" => {
+                            let Some(rest_pat) = iter.next() else {
+                                return false;
+                            };
+                            let rest_expr = if seen_positional {
+                                Expr::Collection {
+                                    op: CollectionOp::Next,
+                                    arg: Box::new(var_at(env, tail_idx)),
+                                }
+                            } else {
+                                unchecked("destructured-local")
+                            };
+                            if !self.push_destructure(rest_pat, rest_expr, env, bindings, depth + 1)
+                            {
+                                return false;
+                            }
+                        }
+                        ":as" => {
+                            let Some(as_node) = iter.next() else {
+                                return false;
+                            };
+                            let Some(as_name) = self.binding(as_node) else {
+                                return false;
+                            };
+                            bindings.push((span(as_node), var_at(env, tmp_idx)));
+                            env.push(as_name);
+                        }
+                        _ => {
+                            let elem_expr = Expr::Collection {
+                                op: CollectionOp::First,
+                                arg: Box::new(var_at(env, tail_idx)),
+                            };
+                            if !self.push_destructure(entry, elem_expr, env, bindings, depth + 1) {
+                                return false;
+                            }
+                            if iter
+                                .peek()
+                                .is_some_and(|next| !matches!(self.text(*next), ":as" | "&"))
+                            {
+                                let next_tail_idx = env.len();
+                                bindings.push((
+                                    synthetic_span(),
+                                    Expr::Collection {
+                                        op: CollectionOp::Rest,
+                                        arg: Box::new(var_at(env, tail_idx)),
+                                    },
+                                ));
+                                env.push("");
+                                tail_idx = next_tail_idx;
+                            }
+                            seen_positional = true;
+                        }
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn binding_conditional(
         &self,
         op: &str,
@@ -603,10 +1075,12 @@ impl<'a> Resolver<'a> {
         env: &mut Vec<&'a str>,
         depth: usize,
     ) -> Expr {
+        let is_when = matches!(op, "when-let" | "when-some");
+        let is_some = matches!(op, "if-some" | "when-some");
         let Some((&bindings, branches)) = nodes.split_first() else {
             return unchecked("invalid-binding-conditional");
         };
-        if bindings.kind() != "vec_lit" || (op != "when-let" && !matches!(branches.len(), 1 | 2)) {
+        if bindings.kind() != "vec_lit" || (!is_when && !matches!(branches.len(), 1 | 2)) {
             return unchecked("invalid-binding-conditional");
         }
         let nodes = forms(bindings);
@@ -617,15 +1091,30 @@ impl<'a> Resolver<'a> {
             return unchecked("invalid-binding-conditional");
         };
         let name = self.binding(*binder);
-        let mut bindings = Vec::new();
-        if name.is_none() && self.binding_names(*binder, &mut bindings, depth).is_none() {
-            return unchecked("unsupported-destructuring");
-        }
         let value = self.lower(*init, env, depth);
         let start = env.len();
         env.push(name.unwrap_or(""));
-        env.extend(&bindings);
-        let yes = if op == "when-let" {
+        let mut dest_bindings = Vec::new();
+        if name.is_none() {
+            let target = var_at(env, start);
+            if !self.push_destructure(*binder, target, env, &mut dest_bindings, depth) {
+                env.truncate(start + 1);
+                dest_bindings.clear();
+                let mut fallback_names = Vec::new();
+                if self
+                    .binding_names(*binder, &mut fallback_names, depth)
+                    .is_none()
+                {
+                    env.truncate(start);
+                    return unchecked("unsupported-destructuring");
+                }
+                for local in fallback_names {
+                    dest_bindings.push((synthetic_span(), unchecked("destructured-local")));
+                    env.push(local);
+                }
+            }
+        }
+        let yes = if is_when {
             self.body(branches, env, depth)
         } else {
             self.lower(branches[0], env, depth)
@@ -634,12 +1123,8 @@ impl<'a> Resolver<'a> {
         // name is not in scope there.
         env.truncate(start + 1);
         env[start] = "";
-        let yes = bindings.iter().fold(yes, |body, _| Expr::LetE {
-            binder: synthetic_span(),
-            value: Box::new(unchecked("destructured-local")),
-            body: Box::new(body),
-        });
-        let no = if op == "when-let" {
+        let yes = fold_lets(dest_bindings, yes);
+        let no = if is_when {
             Expr::Nil
         } else {
             branches
@@ -650,7 +1135,7 @@ impl<'a> Resolver<'a> {
         let test = Expr::Var {
             index: 0usize.into(),
         };
-        let test = if op == "if-some" {
+        let test = if is_some {
             Expr::SomeQ {
                 arg: Box::new(test),
             }
@@ -688,16 +1173,35 @@ impl<'a> Resolver<'a> {
             return unchecked("invalid-loop");
         }
         let start = env.len();
-        let mut initializers = Vec::new();
+        let mut init_bindings = Vec::new();
         for &[binder, init] in pairs {
-            let Some(name) = self.binding(binder) else {
-                env.truncate(start);
-                return unchecked("unsupported-destructuring");
-            };
-            initializers.push(self.lower(init, env, depth));
-            env.push(name);
+            let lowered_init = self.lower(init, env, depth);
+            let before_env = env.len();
+            let before_bindings = init_bindings.len();
+            if !self.push_destructure(binder, lowered_init, env, &mut init_bindings, depth) {
+                env.truncate(before_env);
+                init_bindings.truncate(before_bindings);
+                let mut fallback_names = Vec::new();
+                if self
+                    .binding_names(binder, &mut fallback_names, depth)
+                    .is_none()
+                {
+                    env.truncate(start);
+                    return unchecked("unsupported-destructuring");
+                }
+                init_bindings.push((synthetic_span(), self.lower(init, env, depth)));
+                env.push("");
+                for local in fallback_names {
+                    init_bindings.push((synthetic_span(), unchecked("destructured-local")));
+                    env.push(local);
+                }
+            }
         }
-        let names = env[start..].to_vec();
+        let names: Vec<_> = env[start..]
+            .iter()
+            .copied()
+            .filter(|name| !name.is_empty())
+            .collect();
         env.extend(&names);
         let body = self.body(body, env, depth);
         env.truncate(start);
@@ -708,14 +1212,7 @@ impl<'a> Resolver<'a> {
             value: Box::new(unchecked("loop-local")),
             body: Box::new(body),
         });
-        let body = pairs.iter().rev().zip(initializers.into_iter().rev()).fold(
-            body,
-            |body, (&[binder, _], init)| Expr::LetE {
-                binder: span(binder),
-                value: Box::new(init),
-                body: Box::new(body),
-            },
-        );
+        let body = fold_lets(init_bindings, body);
         Expr::Seq {
             first: Box::new(unchecked("loop")),
             rest: Box::new(body),
@@ -738,25 +1235,33 @@ impl<'a> Resolver<'a> {
             return unchecked("invalid-let-bindings");
         }
         let start = env.len();
-        let mut bindings = Vec::new();
-        for pair in pairs {
-            let Some(name) = self.binding(pair[0]) else {
-                env.truncate(start);
-                return unchecked("unsupported-destructuring");
-            };
-            bindings.push((span(pair[0]), self.lower(pair[1], env, depth)));
-            env.push(name);
+        let mut lowered_bindings = Vec::new();
+        for &[binder, init] in pairs {
+            let lowered_init = self.lower(init, env, depth);
+            let before_env = env.len();
+            let before_bindings = lowered_bindings.len();
+            if !self.push_destructure(binder, lowered_init, env, &mut lowered_bindings, depth) {
+                env.truncate(before_env);
+                lowered_bindings.truncate(before_bindings);
+                let mut fallback_names = Vec::new();
+                if self
+                    .binding_names(binder, &mut fallback_names, depth)
+                    .is_none()
+                {
+                    env.truncate(start);
+                    return unchecked("unsupported-destructuring");
+                }
+                lowered_bindings.push((synthetic_span(), self.lower(init, env, depth)));
+                env.push("");
+                for local in fallback_names {
+                    lowered_bindings.push((synthetic_span(), unchecked("destructured-local")));
+                    env.push(local);
+                }
+            }
         }
         let body = self.body(body, env, depth);
         env.truncate(start);
-        bindings
-            .into_iter()
-            .rev()
-            .fold(body, |body, (binder, value)| Expr::LetE {
-                binder,
-                value: Box::new(value),
-                body: Box::new(body),
-            })
+        fold_lets(lowered_bindings, body)
     }
 
     fn defn(
@@ -766,27 +1271,138 @@ impl<'a> Resolver<'a> {
         depth: usize,
         form: Node<'_>,
     ) -> Expr {
-        let mut tail = nodes.get(1..).unwrap_or_default();
-        for kind in ["str_lit", "map_lit"] {
-            if tail.first().is_some_and(|node| node.kind() == kind) {
-                tail = &tail[1..];
-            }
-        }
-        let Some((&params, body)) = tail.split_first() else {
+        let Some(&name_node) = nodes.first() else {
             return unchecked("unsupported-defn");
         };
-        if params.kind() != "vec_lit" {
+        let fn_name = self.binding(name_node);
+        let mut tail = nodes.get(1..).unwrap_or_default();
+        if tail.first().is_some_and(|node| node.kind() == "str_lit") {
+            tail = &tail[1..];
+        }
+        let mut attr_map = None;
+        if tail.first().is_some_and(|node| node.kind() == "map_lit") {
+            attr_map = Some(tail[0]);
+            tail = &tail[1..];
+        }
+        let Some((&first, rest)) = tail.split_first() else {
+            return unchecked("unsupported-defn");
+        };
+        if first.kind() == "vec_lit" {
+            let contract = self.defn_contract(form, name_node, fn_name, attr_map, None);
+            return self.lower_defn_arity(first, rest, contract.as_ref(), env, depth);
+        }
+        if first.kind() != "list_lit" {
             return unchecked("unsupported-defn");
         }
-        let mut names = Vec::new();
-        if self.binding_names(params, &mut names, depth).is_none() {
-            return unchecked("unsupported-parameters");
+        let (clauses, trailing_attr) = if tail.last().is_some_and(|node| node.kind() == "map_lit") {
+            (&tail[..tail.len() - 1], tail.last().copied())
+        } else {
+            (tail, None)
+        };
+        if clauses.is_empty()
+            || clauses.len() > MAX_SEQUENCE
+            || clauses.iter().any(|node| node.kind() != "list_lit")
+        {
+            return unchecked("unsupported-defn");
+        }
+        let contract = self.defn_contract(form, name_node, fn_name, attr_map, trailing_attr);
+        let mut lowered = Vec::with_capacity(clauses.len());
+        for &clause in clauses {
+            let parts = forms(clause);
+            let Some((&params, body)) = parts.split_first() else {
+                return unchecked("unsupported-defn");
+            };
+            if params.kind() != "vec_lit" {
+                return unchecked("unsupported-defn");
+            }
+            lowered.push(self.lower_defn_arity(params, body, contract.as_ref(), env, depth));
+        }
+        let mut iter = lowered.into_iter().rev();
+        let last = iter.next().unwrap_or_else(|| unchecked("unsupported-defn"));
+        iter.fold(last, |rest, first| Expr::Seq {
+            first: Box::new(first),
+            rest: Box::new(rest),
+        })
+    }
+
+    fn lower_defn_arity(
+        &self,
+        params: Node<'_>,
+        body: &[Node<'_>],
+        contract: Option<&ContractSpec>,
+        env: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Expr {
+        let param_nodes = forms(params);
+        if has_splice(&param_nodes) {
+            return unchecked("reader-conditional");
+        }
+        let mut fixed_params = Vec::new();
+        let mut rest_param = None;
+        let mut iter = param_nodes.into_iter();
+        while let Some(param) = iter.next() {
+            if self.text(param) == "&" {
+                let Some(rest) = iter.next() else {
+                    return unchecked("unsupported-parameters");
+                };
+                if iter.next().is_some() {
+                    return unchecked("unsupported-parameters");
+                }
+                rest_param = Some(rest);
+                break;
+            }
+            fixed_params.push(param);
         }
         let start = env.len();
-        env.extend(names);
-        let expr = self.body(body, env, depth);
+        let mut destructured_slots = Vec::new();
+        for &param in &fixed_params {
+            if let Some(name) = self.binding(param) {
+                env.push(name);
+            } else {
+                let slot = env.len();
+                env.push("");
+                destructured_slots.push((param, slot));
+            }
+        }
+        let mut bindings = Vec::new();
+        for (param, slot) in destructured_slots {
+            let before_env = env.len();
+            let before_bindings = bindings.len();
+            let target = var_at(env, slot);
+            if !self.push_destructure(param, target, env, &mut bindings, depth) {
+                env.truncate(before_env);
+                bindings.truncate(before_bindings);
+                let mut fallback_names = Vec::new();
+                if self
+                    .binding_names(param, &mut fallback_names, depth)
+                    .is_none()
+                {
+                    env.truncate(start);
+                    return unchecked("unsupported-parameters");
+                }
+                for local in fallback_names {
+                    bindings.push((synthetic_span(), unchecked("destructured-local")));
+                    env.push(local);
+                }
+            }
+        }
+        if let Some(rest) = rest_param {
+            let mut rest_names = Vec::new();
+            if self.binding_names(rest, &mut rest_names, depth).is_none() {
+                env.truncate(start);
+                return unchecked("unsupported-parameters");
+            }
+            for local in rest_names {
+                bindings.push((synthetic_span(), unchecked("external-input")));
+                env.push(local);
+            }
+        }
+        let body_expr = self.body(body, env, depth);
         env.truncate(start);
-        if let Some(inputs) = self.contract(form, params) {
+        let expr = fold_lets(bindings, body_expr);
+        if rest_param.is_none()
+            && let Some(inputs) = contract.and_then(|c| c.for_arity(fixed_params.len()))
+        {
             return Expr::AssumeInputs {
                 inputs,
                 body: Box::new(expr),
@@ -795,7 +1411,74 @@ impl<'a> Resolver<'a> {
         inspect(expr)
     }
 
-    fn contract(&self, form: Node<'_>, params: Node<'_>) -> Option<Vec<Ty>> {
+    fn defn_contract(
+        &self,
+        form: Node<'_>,
+        name_node: Node<'_>,
+        fn_name: Option<&'a str>,
+        attr_map: Option<Node<'_>>,
+        trailing_attr: Option<Node<'_>>,
+    ) -> Option<ContractSpec> {
+        if let Some(spec) = self.comment_contract(form) {
+            return Some(spec);
+        }
+        for map_node in [attr_map, trailing_attr].into_iter().flatten() {
+            if let Some(schema) = self.malli_schema_from_map(map_node)
+                && let Some(spec) = parse_malli_fn_schema(self.source, schema)
+            {
+                return Some(spec);
+            }
+        }
+        if let Some(schema) = self.malli_schema_from_meta(name_node)
+            && let Some(spec) = parse_malli_fn_schema(self.source, schema)
+        {
+            return Some(spec);
+        }
+        if let Some(name) = fn_name
+            && let Some(&schema) = self.malli_schemas.get(name)
+            && let Some(spec) = parse_malli_fn_schema(self.source, schema)
+        {
+            return Some(spec);
+        }
+        None
+    }
+
+    fn malli_schema_from_map<'n>(&self, map_node: Node<'n>) -> Option<Node<'n>> {
+        if map_node.kind() != "map_lit" || map_node.has_error() {
+            return None;
+        }
+        let entries = forms(map_node);
+        let (pairs, rem) = entries.as_chunks::<2>();
+        if !rem.is_empty() {
+            return None;
+        }
+        for &[k, v] in pairs {
+            if self.text(k) == ":malli/schema" {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    fn malli_schema_from_meta<'n>(&self, node: Node<'n>) -> Option<Node<'n>> {
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            if !matches!(child.kind(), "meta_lit" | "old_meta_lit") {
+                continue;
+            }
+            let value = child
+                .child_by_field_name("value")
+                .or_else(|| children(child).into_iter().next());
+            if let Some(map) = value
+                && let Some(schema) = self.malli_schema_from_map(map)
+            {
+                return Some(schema);
+            }
+        }
+        None
+    }
+
+    fn comment_contract(&self, form: Node<'_>) -> Option<ContractSpec> {
         let comment = form.prev_named_sibling()?;
         let start = comment.start_position();
         if comment.kind() != "comment"
@@ -810,40 +1493,120 @@ impl<'a> Resolver<'a> {
         if data.len() > 4096 {
             return None;
         }
-        let mut names = HashSet::new();
-        let params = forms(params);
-        for param in &params {
-            if !names.insert(self.binding(*param)?) {
-                return None;
-            }
-        }
         let mut parser = clojure_parser().ok()?;
         let parsed = ParsedSource::parse(&mut parser, data)?;
         if parsed.root().has_error() {
             return None;
         }
         let [schema] = children(parsed.root()).try_into().ok()?;
-        let [function, args, output] = schema_vector(schema)?.try_into().ok()?;
-        let args = schema_vector(args)?;
-        let (cat, schemas) = args.split_first()?;
-        if &data[function.byte_range()] != ":=>"
-            || &data[cat.byte_range()] != ":cat"
-            || &data[output.byte_range()] != ":any"
-            || schemas.len() != params.len()
-            || schemas.is_empty()
-        {
-            return None;
-        }
-        schemas
-            .iter()
-            .rev()
-            .map(|n| schema_type(data, *n, 0))
-            .collect()
+        parse_malli_fn_schema(data, schema)
     }
 }
 
+fn var_at(env: &[&str], env_idx: usize) -> Expr {
+    Expr::Var {
+        index: (env.len() - 1 - env_idx).into(),
+    }
+}
+
+fn fold_lets(bindings: Vec<(Span, Expr)>, body: Expr) -> Expr {
+    bindings
+        .into_iter()
+        .rev()
+        .fold(body, |body, (binder, value)| Expr::LetE {
+            binder,
+            value: Box::new(value),
+            body: Box::new(body),
+        })
+}
+
 fn schema_vector(n: Node<'_>) -> Option<Vec<Node<'_>>> {
-    (n.kind() == "vec_lit").then(|| children(n))
+    (n.kind() == "vec_lit").then(|| forms(n))
+}
+
+fn parse_malli_fn_schema(text: &str, schema: Node<'_>) -> Option<ContractSpec> {
+    let nodes = schema_vector(schema)?;
+    let (&head, rest) = nodes.split_first()?;
+    let mut spec = ContractSpec::default();
+    match &text[head.byte_range()] {
+        ":=>" => {
+            let (arity, inputs) = parse_malli_arrow(text, rest)?;
+            spec.arities.insert(arity, inputs);
+            Some(spec)
+        }
+        ":function" => {
+            let items = if rest.first().is_some_and(|n| n.kind() == "map_lit") {
+                &rest[1..]
+            } else {
+                rest
+            };
+            for &clause in items {
+                if let Some(clause_nodes) = schema_vector(clause)
+                    && let Some((&c_head, c_rest)) = clause_nodes.split_first()
+                    && &text[c_head.byte_range()] == ":=>"
+                    && let Some((arity, inputs)) = parse_malli_arrow(text, c_rest)
+                {
+                    spec.arities.insert(arity, inputs);
+                }
+            }
+            (!spec.arities.is_empty()).then_some(spec)
+        }
+        _ => None,
+    }
+}
+
+fn parse_malli_arrow(text: &str, rest: &[Node<'_>]) -> Option<(usize, Vec<Option<Ty>>)> {
+    let rest = if rest.first().is_some_and(|n| n.kind() == "map_lit") {
+        &rest[1..]
+    } else {
+        rest
+    };
+    let [args, _output] = rest else {
+        return None;
+    };
+    let args = schema_vector(*args)?;
+    let (&cat, rest_args) = args.split_first()?;
+    if &text[cat.byte_range()] != ":cat" {
+        return None;
+    }
+    let schemas = if rest_args.first().is_some_and(|n| n.kind() == "map_lit") {
+        &rest_args[1..]
+    } else {
+        rest_args
+    };
+    if schemas.len() > MAX_SEQUENCE {
+        return None;
+    }
+    for &s in schemas {
+        if let Some(v) = schema_vector(s)
+            && let Some(h) = v.first()
+            && matches!(
+                &text[h.byte_range()],
+                ":*" | ":+" | ":?" | ":alt" | ":repeat" | ":cat" | ":catn" | ":altn"
+            )
+        {
+            return None;
+        }
+    }
+    let inputs: Vec<Option<Ty>> = schemas
+        .iter()
+        .rev()
+        .map(|n| schema_type(text, *n, 0))
+        .collect();
+    Some((schemas.len(), inputs))
+}
+
+fn join_ty(left: Ty, right: Ty) -> Ty {
+    if matches!(left, Ty::Never) {
+        right
+    } else if matches!(right, Ty::Never) {
+        left
+    } else {
+        Ty::Union {
+            left: Box::new(left),
+            right: Box::new(right),
+        }
+    }
 }
 
 fn schema_type(text: &str, n: Node<'_>, depth: usize) -> Option<Ty> {
@@ -851,40 +1614,183 @@ fn schema_type(text: &str, n: Node<'_>, depth: usize) -> Option<Ty> {
         return None;
     }
     match &text[n.byte_range()] {
-        ":int" => return Some(Ty::Int64),
-        ":boolean" => return Some(Ty::Bool),
-        ":string" => return Some(Ty::Str),
-        ":keyword" => return Some(Ty::Kw),
+        ":int" | "int?" | ":pos-int" | ":nat-int" | ":neg-int" => return Some(Ty::Int64),
+        ":boolean" | "boolean?" => return Some(Ty::Bool),
+        ":string" | "string?" => return Some(Ty::Str),
+        ":keyword" | "keyword?" => return Some(Ty::Kw),
+        ":nil" | "nil?" => return Some(Ty::Nil),
+        ":any" | "any?" => return None,
         _ => {}
     }
     let nodes = schema_vector(n)?;
-    let [head, opts, fields @ ..] = nodes.as_slice() else {
-        return None;
+    let (&head, rest) = nodes.split_first()?;
+    let (opts, body) = if rest.first().is_some_and(|n| n.kind() == "map_lit") {
+        (Some(rest[0]), &rest[1..])
+    } else {
+        (None, rest)
     };
-    if &text[head.byte_range()] != ":map" || opts.kind() != "map_lit" || fields.len() > 16 {
-        return None;
-    }
-    let [closed, value] = children(*opts).try_into().ok()?;
-    if &text[closed.byte_range()] != ":closed" || &text[value.byte_range()] != "true" {
-        return None;
-    }
-    let mut keys = HashSet::new();
-    fields.iter().rev().try_fold(Ty::HmapNil, |rest, entry| {
-        let [key, value] = schema_vector(*entry)?.try_into().ok()?;
-        if key.kind() != "kwd_lit" {
-            return None;
+    match &text[head.byte_range()] {
+        ":maybe" => {
+            let [inner] = body else { return None };
+            Some(join_ty(schema_type(text, *inner, depth + 1)?, Ty::Nil))
         }
-        let raw = &text[key.byte_range()];
-        let key = raw.strip_prefix(':')?;
-        if key.is_empty() || key.starts_with(':') || !keys.insert(key) {
-            return None;
+        ":or" => {
+            if body.is_empty() || body.len() > 8 {
+                return None;
+            }
+            let mut iter = body.iter().map(|&item| schema_type(text, item, depth + 1));
+            let first = iter.next()??;
+            iter.try_fold(first, |acc, next| Some(join_ty(acc, next?)))
         }
-        Some(Ty::HmapCons {
+        ":enum" => {
+            if body.is_empty() || body.len() > 16 {
+                return None;
+            }
+            let mut types = Vec::with_capacity(body.len());
+            for &item in body {
+                let raw = &text[item.byte_range()];
+                let ty = match item.kind() {
+                    "nil_lit" => Ty::Nil,
+                    "bool_lit" => Ty::Bool,
+                    "num_lit" => {
+                        integer(raw)?;
+                        Ty::Int64
+                    }
+                    "str_lit" => {
+                        clojure_string(raw)?;
+                        Ty::Str
+                    }
+                    "kwd_lit" => {
+                        let key = raw.strip_prefix(':')?;
+                        if key.is_empty() || key.starts_with(':') {
+                            return None;
+                        }
+                        Ty::KwLit { name: key.into() }
+                    }
+                    _ => return None,
+                };
+                types.push(ty);
+            }
+            let mut iter = types.into_iter();
+            let first = iter.next()?;
+            Some(iter.fold(first, join_ty))
+        }
+        ":vector" => {
+            let [inner] = body else { return None };
+            Some(Ty::Vector {
+                elem: Box::new(schema_type(text, *inner, depth + 1)?),
+            })
+        }
+        ":sequential" => {
+            let [inner] = body else { return None };
+            let elem = schema_type(text, *inner, depth + 1)?;
+            Some(join_ty(
+                Ty::Vector {
+                    elem: Box::new(elem.clone()),
+                },
+                Ty::Seq {
+                    elem: Box::new(elem),
+                },
+            ))
+        }
+        ":map" => {
+            if body.len() > 16 {
+                return None;
+            }
+            let mut closed = false;
+            if let Some(opts_node) = opts {
+                let entries = forms(opts_node);
+                let (pairs, rem) = entries.as_chunks::<2>();
+                if !rem.is_empty() {
+                    return None;
+                }
+                for &[k, v] in pairs {
+                    if &text[k.byte_range()] == ":closed" && &text[v.byte_range()] == "true" {
+                        closed = true;
+                    }
+                }
+            }
+            let mut keys = HashSet::new();
+            let mut required: Vec<(String, Ty)> = Vec::new();
+            let mut optional: Vec<(String, Ty)> = Vec::new();
+            for &entry in body {
+                let entry_nodes = schema_vector(entry)?;
+                let (key_node, is_optional, value_node) = match entry_nodes.as_slice() {
+                    [k, v] => (*k, false, *v),
+                    [k, props, v] if props.kind() == "map_lit" => {
+                        let prop_entries = forms(*props);
+                        let (pairs, rem) = prop_entries.as_chunks::<2>();
+                        if !rem.is_empty() {
+                            return None;
+                        }
+                        let is_opt = pairs.iter().any(|&[pk, pv]| {
+                            &text[pk.byte_range()] == ":optional"
+                                && &text[pv.byte_range()] == "true"
+                        });
+                        (*k, is_opt, *v)
+                    }
+                    _ => return None,
+                };
+                if key_node.kind() != "kwd_lit" {
+                    if closed {
+                        return None;
+                    }
+                    continue;
+                }
+                let raw = &text[key_node.byte_range()];
+                let key = raw.strip_prefix(':')?;
+                if key.is_empty() || key.starts_with(':') || !keys.insert(key) {
+                    return None;
+                }
+                match schema_type(text, value_node, depth + 1) {
+                    Some(val_ty) => {
+                        if is_optional {
+                            optional.push((key.into(), val_ty));
+                        } else {
+                            required.push((key.into(), val_ty));
+                        }
+                    }
+                    None => {
+                        // An unknown field value means absent keys cannot be proven.
+                        closed = false;
+                    }
+                }
+            }
+            if optional.len() > 3 {
+                closed = false;
+                optional.truncate(3);
+            }
+            let base = if closed { Ty::HmapNil } else { Ty::HmapOpen };
+            let req_map = required
+                .into_iter()
+                .rev()
+                .fold(base, |rest, (k, v)| Ty::HmapCons {
+                    key: k,
+                    value: Box::new(v),
+                    rest: Box::new(rest),
+                });
+            let full = optional.into_iter().rev().fold(req_map, |acc, (k, v)| {
+                let with_key = prepend_hmap_field(acc.clone(), &k, &v);
+                join_ty(with_key, acc)
+            });
+            Some(full)
+        }
+        _ => None,
+    }
+}
+
+fn prepend_hmap_field(ty: Ty, key: &str, value: &Ty) -> Ty {
+    match ty {
+        Ty::Union { left, right } => Ty::Union {
+            left: Box::new(prepend_hmap_field(*left, key, value)),
+            right: Box::new(prepend_hmap_field(*right, key, value)),
+        },
+        other => Ty::HmapCons {
             key: key.into(),
-            value: Box::new(schema_type(text, value, depth + 1)?),
-            rest: Box::new(rest),
-        })
-    })
+            value: Box::new(value.clone()),
+            rest: Box::new(other),
+        },
+    }
 }
 
 fn children(n: Node<'_>) -> Vec<Node<'_>> {

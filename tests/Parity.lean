@@ -17,10 +17,12 @@ def main : IO Unit := do
     .get (.entry "n" .nil .emptyMap) (.kw "n") (.int64 0),
     .collection .count (.conj (.vectorCons (.nil) .emptyVector) (.str "s")),
     .get (.assoc .nil (.kw "n") (.numeric .add (.int64 4) (.int64 2))) (.kw "n") .nil,
-    .assumeInputs [.int64] (.at ⟨20, 27⟩ (.inc (.var 0)))]
+    .assumeInputs [some .int64] (.at ⟨20, 27⟩ (.inc (.var 0))),
+    .assumeInputs [some (.hmapCons "n" .int64 .hmapOpen), none]
+      (.at ⟨30, 42⟩ (.inc (.get (.destructMap (.var 0)) (.kw "n") .nil)))]
   let checked := checkModule exprs
   for (verdict, _) in checked do IO.println (tag verdict)
-  for cursor in [4, 5, 6, 12, 20] do
+  for cursor in [4, 5, 6, 12, 20, 30] do
     match hoverAt (checked.flatMap Prod.snd) cursor with
     | some f => IO.println s!"{f.span.start}:{f.span.stop}:{tag f.verdict}:{f.contract}"
     | none => IO.println "not-found"

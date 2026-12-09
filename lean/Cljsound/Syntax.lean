@@ -32,6 +32,7 @@ inductive Ty where
   | kw
   | kwLit (name : String)
   | hmapNil
+  | hmapOpen
   | hmapCons (key : String) (value rest : Ty)
   | vector (elem : Ty)
   | seq (elem : Ty)
@@ -58,7 +59,8 @@ inductive CoreExpr where
   | conj (coll item : CoreExpr)
   | assoc (map key value : CoreExpr)
   | letE (binder : Span) (value body : CoreExpr)
-  | assumeInputs (inputs : List Ty) (body : CoreExpr)
+  | assumeInputs (inputs : List (Option Ty)) (body : CoreExpr)
+  | destructMap (arg : CoreExpr)
   | seq (first rest : CoreExpr)
   | ifE (test yes no : CoreExpr)
   | someQ (arg : CoreExpr)
