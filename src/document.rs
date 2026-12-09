@@ -8,7 +8,7 @@ use crate::checker::generated::{
 };
 use crate::parse::{ParsedSource, clojure_parser};
 use crate::position::{Lines, Position, Range};
-use crate::resolve;
+use crate::resolve::{self, WorkspaceContracts};
 
 #[derive(Clone, Copy, Debug, Default, clap::ValueEnum, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -48,14 +48,23 @@ pub struct Document {
 
 impl Document {
     pub fn check(text: String, version: i32) -> io::Result<Self> {
+        Self::check_with_contracts(text, version, &WorkspaceContracts::default())
+    }
+
+    pub fn check_with_contracts(
+        text: String,
+        version: i32,
+        workspace: &WorkspaceContracts,
+    ) -> io::Result<Self> {
         let mut parser = clojure_parser().map_err(io::Error::other)?;
         let parsed = ParsedSource::parse(&mut parser, &text)
             .ok_or_else(|| io::Error::other("Clojure parsing did not finish"))?;
-        let mut findings: Vec<_> = generated::check_module(resolve::resolve(&parsed))
-            .into_iter()
-            .flat_map(|(_, findings)| findings)
-            .filter(|f| f.span.start < f.span.stop)
-            .collect();
+        let mut findings: Vec<_> =
+            generated::check_module(resolve::resolve_with_contracts(&parsed, workspace))
+                .into_iter()
+                .flat_map(|(_, findings)| findings)
+                .filter(|f| f.span.start < f.span.stop)
+                .collect();
         findings.sort_by_key(|f| f.span.start);
         Ok(Self {
             version,
@@ -63,6 +72,10 @@ impl Document {
             text,
             findings,
         })
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
     }
 
     pub fn diagnostics(&self, mode: Mode) -> Vec<Diagnostic> {

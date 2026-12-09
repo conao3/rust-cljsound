@@ -177,3 +177,67 @@ fn check_file_subcommand_remains_backwards_compatible_and_handles_exit_codes() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn check_resolves_malli_contracts_across_files_and_namespaces() {
+    let root = temp_dir("cross-file");
+    fs::create_dir_all(root.join("src/app")).unwrap();
+
+    fs::write(
+        root.join("src/app/pos.clj"),
+        concat!(
+            "(ns app.pos\n",
+            "  (:require [malli.core :as m]))\n\n",
+            "(defn position->row-col\n",
+            "  {:malli/schema [:=> [:cat [:map {:closed true} [:line :int] [:character :int]]] [:vector :int]]}\n",
+            "  [{:keys [line character]}]\n",
+            "  [(inc line) (inc character)])\n\n",
+            "(defn find-pos [x]\n",
+            "  {:line 1})\n",
+            "(m/=> find-pos [:=> [:cat :any] [:maybe [:map [:line :int]]]])\n\n",
+            "(defn- secret-fn\n",
+            "  {:malli/schema [:=> [:cat :int] :int]}\n",
+            "  [x]\n",
+            "  (inc x))\n",
+        ),
+    )
+    .unwrap();
+
+    fs::write(
+        root.join("src/app/caller.clj"),
+        concat!(
+            "(ns app.caller\n",
+            "  (:require [app.pos :as pos]\n",
+            "            [app.pos :refer [find-pos] :rename {find-pos lookup-pos}]))\n\n",
+            "(defn run-all [unknown]\n",
+            "  (pos/position->row-col {:line 0 :character 1})\n",
+            "  (pos/position->row-col {:lin 0 :character 1})\n",
+            "  (inc (pos/position->row-col {:line 0 :character 1}))\n",
+            "  (when-let [{:keys [line]} (lookup-pos unknown)]\n",
+            "    (inc line))\n",
+            "  (let [p (lookup-pos unknown)]\n",
+            "    (inc (:line p)))\n",
+            "  (pos/secret-fn \"not-an-int\"))\n",
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args(["check", "src", "--output", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let items: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let diags = items.as_array().unwrap();
+    assert_eq!(diags.len(), 3, "{diags:?}");
+    assert_eq!(diags[0]["path"], "src/app/caller.clj");
+    assert_eq!(diags[0]["range"]["start"]["line"], 6);
+    assert_eq!(diags[0]["code"], "definite-type-error");
+    assert_eq!(diags[1]["range"]["start"]["line"], 7);
+    assert_eq!(diags[1]["code"], "definite-type-error");
+    assert_eq!(diags[2]["range"]["start"]["line"], 11);
+    assert_eq!(diags[2]["code"], "possible-type-error");
+
+    let _ = fs::remove_dir_all(&root);
+}

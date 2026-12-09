@@ -79,3 +79,60 @@ fn lifecycle_publishes_only_current_version_and_clears_on_close() {
     assert!(responses[6]["result"].is_null());
     assert!(responses[7]["result"].is_null());
 }
+
+#[test]
+fn cross_file_contracts_index_workspace_and_republish_on_schema_edit() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("cljsound-lsp-ws-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src/app")).unwrap();
+
+    let pos_path = dir.join("src/app/pos.clj");
+    let caller_path = dir.join("src/app/caller.clj");
+    let pos_v1 = concat!(
+        "(ns app.pos)\n",
+        "(defn row\n",
+        "  {:malli/schema [:=> [:cat [:map {:closed true} [:line :int]]] :int]}\n",
+        "  [{:keys [line]}]\n",
+        "  (inc line))\n",
+    );
+    let pos_v2 = pos_v1.replace("[:line :int]", "[:line :string]");
+    let caller_src = concat!(
+        "(ns app.caller (:require [app.pos :as pos]))\n",
+        "(defn use-row [] (pos/row {:line 1}))\n",
+    );
+    fs::write(&pos_path, pos_v1).unwrap();
+    fs::write(&caller_path, caller_src).unwrap();
+
+    let root_uri = format!("file://{}", dir.display());
+    let pos_uri = format!("file://{}", pos_path.display());
+    let caller_uri = format!("file://{}", caller_path.display());
+
+    let (exited, responses) = run(vec![
+        json!({"id": 1, "method": "initialize", "params": {"rootUri": root_uri}}),
+        json!({"method": "initialized", "params": {}}),
+        json!({"method": "textDocument/didOpen", "params": {"textDocument": {"uri": caller_uri, "version": 1, "text": caller_src}}}),
+        json!({"method": "textDocument/didOpen", "params": {"textDocument": {"uri": pos_uri, "version": 1, "text": pos_v1}}}),
+        json!({"method": "textDocument/didChange", "params": {"textDocument": {"uri": pos_uri, "version": 2}, "contentChanges": [{"text": pos_v2}]}}),
+        json!({"id": 2, "method": "shutdown"}),
+        json!({"method": "exit"}),
+    ]);
+    assert!(exited);
+
+    // Collect publishDiagnostics for caller_uri in order
+    let caller_publishes: Vec<_> = responses
+        .iter()
+        .filter(|msg| {
+            msg.get("method").and_then(Value::as_str) == Some("textDocument/publishDiagnostics")
+                && msg["params"]["uri"] == caller_uri
+        })
+        .collect();
+    assert_eq!(caller_publishes.len(), 2, "{responses:?}");
+    assert_eq!(caller_publishes[0]["params"]["diagnostics"], json!([]));
+    assert_eq!(
+        caller_publishes[1]["params"]["diagnostics"][0]["code"],
+        "definite-type-error"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

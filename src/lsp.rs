@@ -1,12 +1,19 @@
 use std::collections::{HashMap, hash_map::Entry};
+use std::fs;
 use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::check;
 use crate::document::{Document, Mode};
 use crate::framing;
+use crate::parse::{ParsedSource, clojure_parser};
 use crate::position::Position;
+use crate::resolve::{self, ContractSpec, WorkspaceContracts};
+
+type FileContracts = (String, HashMap<String, ContractSpec>);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -62,6 +69,8 @@ struct HoverParams {
 pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) -> io::Result<bool> {
     let mut state = State::Starting;
     let mut documents = HashMap::<String, Document>::new();
+    let mut file_contracts = HashMap::<String, FileContracts>::new();
+    let mut workspace = WorkspaceContracts::new();
     while let Some(message) = framing::read(&mut input)? {
         let id = message.get("id");
         let params = || message.get("params").cloned().unwrap_or(Value::Null);
@@ -79,6 +88,10 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                         && let Ok(new_mode) = serde_json::from_value(option.clone())
                     {
                         mode = new_mode;
+                    }
+                    if let Some(root) = workspace_root(&message) {
+                        index_workspace_root(&root, &mut file_contracts);
+                        workspace = WorkspaceContracts::from_entries(file_contracts.values());
                     }
                     state = State::Running;
                     success(
@@ -124,10 +137,29 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                     {
                         let doc = event.text_document;
                         let uri = doc.document.uri;
-                        if let Entry::Vacant(slot) = documents.entry(uri) {
-                            let checked = Document::check(doc.text, doc.document.version)?;
+                        if let Entry::Vacant(slot) = documents.entry(uri.clone()) {
+                            let changed =
+                                update_uri_contracts(&uri, &doc.text, &mut file_contracts);
+                            if changed {
+                                workspace =
+                                    WorkspaceContracts::from_entries(file_contracts.values());
+                            }
+                            let checked = Document::check_with_contracts(
+                                doc.text,
+                                doc.document.version,
+                                &workspace,
+                            )?;
                             publish(&mut output, slot.key(), Some(&checked), mode)?;
                             slot.insert(checked);
+                            if changed {
+                                republish_others(
+                                    &mut documents,
+                                    &uri,
+                                    &workspace,
+                                    &mut output,
+                                    mode,
+                                )?;
+                            }
                         }
                     }
                 }
@@ -142,8 +174,24 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                                 .all(|change| change.range.is_none())
                             && let Some(change) = event.content_changes.into_iter().last()
                         {
-                            *doc = Document::check(change.text, version)?;
+                            let changed =
+                                update_uri_contracts(&uri, &change.text, &mut file_contracts);
+                            if changed {
+                                workspace =
+                                    WorkspaceContracts::from_entries(file_contracts.values());
+                            }
+                            *doc =
+                                Document::check_with_contracts(change.text, version, &workspace)?;
                             publish(&mut output, &uri, Some(doc), mode)?;
+                            if changed {
+                                republish_others(
+                                    &mut documents,
+                                    &uri,
+                                    &workspace,
+                                    &mut output,
+                                    mode,
+                                )?;
+                            }
                         }
                     }
                 }
@@ -157,6 +205,18 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                         let uri = event.text_document.uri;
                         if documents.remove(&uri).is_some() {
                             publish(&mut output, &uri, None, mode)?;
+                            let changed = refresh_closed_uri_contracts(&uri, &mut file_contracts);
+                            if changed {
+                                workspace =
+                                    WorkspaceContracts::from_entries(file_contracts.values());
+                                republish_others(
+                                    &mut documents,
+                                    &uri,
+                                    &workspace,
+                                    &mut output,
+                                    mode,
+                                )?;
+                            }
                         }
                     }
                 }
@@ -165,6 +225,146 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
         }
     }
     Ok(state == State::Shutdown)
+}
+
+fn extract_contracts(text: &str) -> Option<FileContracts> {
+    let mut parser = clojure_parser().ok()?;
+    let parsed = ParsedSource::parse(&mut parser, text)?;
+    resolve::extract_namespace_contracts(&parsed)
+}
+
+fn update_uri_contracts(
+    uri: &str,
+    text: &str,
+    file_contracts: &mut HashMap<String, FileContracts>,
+) -> bool {
+    let key = canonical_uri_key(uri);
+    let next = extract_contracts(text);
+    let prev = file_contracts.get(&key);
+    if prev == next.as_ref() {
+        return false;
+    }
+    match next {
+        Some(entry) => {
+            file_contracts.insert(key, entry);
+        }
+        None => {
+            file_contracts.remove(&key);
+        }
+    }
+    true
+}
+
+fn refresh_closed_uri_contracts(
+    uri: &str,
+    file_contracts: &mut HashMap<String, FileContracts>,
+) -> bool {
+    let key = canonical_uri_key(uri);
+    let next = uri_to_path(uri)
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| extract_contracts(&text));
+    if file_contracts.get(&key) == next.as_ref() {
+        return false;
+    }
+    match next {
+        Some(entry) => {
+            file_contracts.insert(key, entry);
+        }
+        None => {
+            file_contracts.remove(&key);
+        }
+    }
+    true
+}
+
+fn republish_others(
+    documents: &mut HashMap<String, Document>,
+    skip_uri: &str,
+    workspace: &WorkspaceContracts,
+    output: &mut impl Write,
+    mode: Mode,
+) -> io::Result<()> {
+    let mut uris: Vec<String> = documents
+        .keys()
+        .filter(|uri| uri.as_str() != skip_uri)
+        .cloned()
+        .collect();
+    uris.sort();
+    for uri in uris {
+        if let Some(doc) = documents.get_mut(&uri) {
+            let text = doc.text().to_owned();
+            let version = doc.version;
+            *doc = Document::check_with_contracts(text, version, workspace)?;
+            publish(output, &uri, Some(doc), mode)?;
+        }
+    }
+    Ok(())
+}
+
+fn workspace_root(message: &Value) -> Option<PathBuf> {
+    let uri = message
+        .pointer("/params/rootUri")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            message
+                .pointer("/params/workspaceFolders/0/uri")
+                .and_then(Value::as_str)
+        })?;
+    uri_to_path(uri).filter(|path| path.is_dir())
+}
+
+fn index_workspace_root(root: &Path, file_contracts: &mut HashMap<String, FileContracts>) {
+    let Ok(files) = check::collect_paths(&[root.to_path_buf()]) else {
+        return;
+    };
+    let Ok(mut parser) = clojure_parser() else {
+        return;
+    };
+    for path in files {
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Some(parsed) = ParsedSource::parse(&mut parser, &text)
+            && let Some(entry) = resolve::extract_namespace_contracts(&parsed)
+        {
+            file_contracts.insert(path_key(&path), entry);
+        }
+    }
+}
+
+fn canonical_uri_key(uri: &str) -> String {
+    uri_to_path(uri)
+        .map(|path| path_key(&path))
+        .unwrap_or_else(|| uri.to_owned())
+}
+
+fn path_key(path: &Path) -> String {
+    fs::canonicalize(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let mut bytes = Vec::with_capacity(rest.len());
+    let raw = rest.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%'
+            && i + 2 < raw.len()
+            && let Ok(hex) = std::str::from_utf8(&raw[i + 1..i + 3])
+            && let Ok(byte) = u8::from_str_radix(hex, 16)
+        {
+            bytes.push(byte);
+            i += 3;
+            continue;
+        }
+        bytes.push(raw[i]);
+        i += 1;
+    }
+    let decoded = String::from_utf8(bytes).ok()?;
+    Some(PathBuf::from(decoded))
 }
 
 fn publish(

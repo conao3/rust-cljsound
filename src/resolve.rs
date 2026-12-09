@@ -53,17 +53,82 @@ const CORE: &[&str] = &[
     "==",
 ];
 
-pub fn resolve(parsed: &ParsedSource<'_>) -> Vec<Expr> {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkspaceContracts {
+    namespaces: HashMap<String, HashMap<String, Option<ContractSpec>>>,
+}
+
+impl WorkspaceContracts {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.namespaces.is_empty()
+    }
+
+    pub fn merge_namespace(&mut self, ns: String, contracts: HashMap<String, ContractSpec>) {
+        if contracts.is_empty() {
+            return;
+        }
+        let slot = self.namespaces.entry(ns).or_default();
+        for (var, spec) in contracts {
+            match slot.get_mut(&var) {
+                None => {
+                    slot.insert(var, Some(spec));
+                }
+                Some(Some(existing)) if *existing == spec => {}
+                Some(entry) => {
+                    *entry = None;
+                }
+            }
+        }
+    }
+
+    pub fn from_entries<'a>(
+        entries: impl IntoIterator<Item = &'a (String, HashMap<String, ContractSpec>)>,
+    ) -> Self {
+        let mut workspace = Self::new();
+        for (ns, contracts) in entries {
+            workspace.merge_namespace(ns.clone(), contracts.clone());
+        }
+        workspace
+    }
+
+    pub fn lookup(&self, ns: &str, var: &str) -> Option<&ContractSpec> {
+        self.namespaces.get(ns)?.get(var)?.as_ref()
+    }
+}
+
+pub fn extract_namespace_contracts(
+    parsed: &ParsedSource<'_>,
+) -> Option<(String, HashMap<String, ContractSpec>)> {
+    let empty = WorkspaceContracts::default();
     let top_level = children(parsed.root());
-    let mut resolver = Resolver {
-        source: parsed.source(),
-        excluded: HashSet::new(),
-        all_excluded: false,
-        aliases: HashMap::new(),
-        malli_refer_arrow: false,
-        malli_schemas: HashMap::new(),
-        fn_contracts: HashMap::new(),
-    };
+    let mut resolver = Resolver::new(parsed.source(), &empty);
+    for &form in &top_level {
+        resolver.scan_malli_ns(form);
+    }
+    let ns = resolver.declared_ns.clone()?;
+    for &form in &top_level {
+        resolver.scan_malli_arrow(form);
+    }
+    for &form in &top_level {
+        resolver.scan_defn_contract(form);
+    }
+    (!resolver.exported_contracts.is_empty()).then_some((ns, resolver.exported_contracts))
+}
+
+pub fn resolve(parsed: &ParsedSource<'_>) -> Vec<Expr> {
+    resolve_with_contracts(parsed, &WorkspaceContracts::default())
+}
+
+pub fn resolve_with_contracts(
+    parsed: &ParsedSource<'_>,
+    workspace: &WorkspaceContracts,
+) -> Vec<Expr> {
+    let top_level = children(parsed.root());
+    let mut resolver = Resolver::new(parsed.source(), workspace);
     for &form in &top_level {
         resolver.scan_malli_ns(form);
     }
@@ -82,25 +147,31 @@ pub fn resolve(parsed: &ParsedSource<'_>) -> Vec<Expr> {
         .collect()
 }
 
-struct Resolver<'a> {
+struct Resolver<'a, 'w> {
     source: &'a str,
+    workspace: &'w WorkspaceContracts,
+    declared_ns: Option<String>,
     excluded: HashSet<&'a str>,
+    local_defs: HashSet<&'a str>,
     all_excluded: bool,
-    aliases: HashMap<&'a str, &'a str>,
+    aliases: HashMap<&'a str, String>,
+    referred: HashMap<&'a str, (String, String)>,
+    referred_all: Vec<String>,
     malli_refer_arrow: bool,
     malli_schemas: HashMap<&'a str, Node<'a>>,
     fn_contracts: HashMap<&'a str, ContractSpec>,
+    exported_contracts: HashMap<String, ContractSpec>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct ArityContract {
     inputs_rev: Vec<Option<Ty>>,
     params: Vec<Option<Ty>>,
     ret: Option<Ty>,
 }
 
-#[derive(Clone, Default)]
-struct ContractSpec {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContractSpec {
     arities: HashMap<usize, ArityContract>,
 }
 
@@ -132,9 +203,66 @@ enum ThreadPos {
     Last,
 }
 
-impl<'a> Resolver<'a> {
+impl<'a, 'w> Resolver<'a, 'w> {
+    fn new(source: &'a str, workspace: &'w WorkspaceContracts) -> Self {
+        Self {
+            source,
+            workspace,
+            declared_ns: None,
+            excluded: HashSet::new(),
+            local_defs: HashSet::new(),
+            all_excluded: false,
+            aliases: HashMap::new(),
+            referred: HashMap::new(),
+            referred_all: Vec::new(),
+            malli_refer_arrow: false,
+            malli_schemas: HashMap::new(),
+            fn_contracts: HashMap::new(),
+            exported_contracts: HashMap::new(),
+        }
+    }
+
     fn text(&self, n: Node<'_>) -> &'a str {
         &self.source[n.byte_range()]
+    }
+
+    fn lookup_contract(&self, name: &str, env: &[&'a str]) -> Option<&ContractSpec> {
+        if env.contains(&name) {
+            return None;
+        }
+        if let Some((ns_part, var_part)) = name.split_once('/') {
+            if ns_part == "clojure.core" {
+                return None;
+            }
+            let target_ns = self
+                .aliases
+                .get(ns_part)
+                .map(String::as_str)
+                .unwrap_or(ns_part);
+            return self.workspace.lookup(target_ns, var_part);
+        }
+        if let Some(spec) = self.fn_contracts.get(name) {
+            return Some(spec);
+        }
+        if self.local_defs.contains(name) {
+            return None;
+        }
+        if let Some((target_ns, orig)) = self.referred.get(name) {
+            return self.workspace.lookup(target_ns, orig);
+        }
+        if !self.referred_all.is_empty() {
+            let mut found = None;
+            for target_ns in &self.referred_all {
+                if let Some(spec) = self.workspace.lookup(target_ns, name) {
+                    if found.is_some() {
+                        return None;
+                    }
+                    found = Some(spec);
+                }
+            }
+            return found;
+        }
+        None
     }
 
     fn scan_malli_ns(&mut self, form: Node<'a>) {
@@ -145,7 +273,16 @@ impl<'a> Resolver<'a> {
         let Some("ns" | "clojure.core/ns") = parts.first().and_then(|n| self.symbol(*n)) else {
             return;
         };
-        for clause in parts.get(2..).unwrap_or_default() {
+        if self.declared_ns.is_none()
+            && let Some(ns_name) = parts.get(1).and_then(|n| self.symbol(*n))
+        {
+            self.declared_ns = Some(ns_name.to_owned());
+        }
+        let clauses = parts.get(2..).unwrap_or_default();
+        if has_reader_conditional(clauses) {
+            return;
+        }
+        for clause in clauses {
             if clause.kind() != "list_lit" {
                 continue;
             }
@@ -153,7 +290,7 @@ impl<'a> Resolver<'a> {
             if opts.first().map(|n| self.text(*n)) != Some(":require") {
                 continue;
             }
-            let mut pending: Vec<(Option<&'a str>, Node<'a>)> =
+            let mut pending: Vec<(Option<String>, Node<'a>)> =
                 opts[1..].iter().map(|&n| (None, n)).collect();
             while let Some((prefix, spec)) = pending.pop() {
                 if !matches!(spec.kind(), "vec_lit" | "list_lit") {
@@ -163,33 +300,53 @@ impl<'a> Resolver<'a> {
                 let Some(ns_sym) = spec_parts.first().and_then(|n| self.symbol(*n)) else {
                     continue;
                 };
+                let full_ns = match &prefix {
+                    Some(p) => format!("{p}.{ns_sym}"),
+                    None => ns_sym.to_owned(),
+                };
                 let args = spec_parts.get(1..).unwrap_or_default();
                 if args.first().is_some_and(|n| n.kind() != "kwd_lit") {
                     for &child in args {
-                        pending.push((Some(ns_sym), child));
+                        pending.push((Some(full_ns.clone()), child));
                     }
                     continue;
                 }
-                let is_malli_core = match prefix {
-                    Some(p) => p == "malli" && ns_sym == "core",
-                    None => ns_sym == "malli.core",
-                };
+                let is_malli_core = full_ns == "malli.core";
                 let options = args.as_chunks::<2>().0;
+                let mut renamed: HashMap<&'a str, &'a str> = HashMap::new();
+                for pair in options
+                    .iter()
+                    .filter(|pair| self.text(pair[0]) == ":rename")
+                {
+                    for [from, to] in namespace_forms(pair[1]).as_chunks::<2>().0 {
+                        if let (Some(from), Some(to)) = (self.binding(*from), self.binding(*to)) {
+                            renamed.insert(from, to);
+                        }
+                    }
+                }
                 for pair in options {
                     match self.text(pair[0]) {
                         ":as" => {
                             if let Some(alias) = self.binding(pair[1]) {
-                                let target = if is_malli_core { "malli.core" } else { ns_sym };
-                                self.aliases.insert(alias, target);
+                                self.aliases.insert(alias, full_ns.clone());
                             }
                         }
-                        ":refer" if is_malli_core => {
+                        ":refer" => {
                             if self.text(pair[1]) == ":all" {
-                                self.malli_refer_arrow = true;
+                                if is_malli_core {
+                                    self.malli_refer_arrow = true;
+                                } else {
+                                    self.referred_all.push(full_ns.clone());
+                                }
                             } else {
                                 for node in namespace_forms(pair[1]) {
-                                    if self.symbol(node) == Some("=>") {
+                                    if is_malli_core && self.symbol(node) == Some("=>") {
                                         self.malli_refer_arrow = true;
+                                    }
+                                    if let Some(orig) = self.binding(node) {
+                                        let local = renamed.get(orig).copied().unwrap_or(orig);
+                                        self.referred
+                                            .insert(local, (full_ns.clone(), orig.to_owned()));
                                     }
                                 }
                             }
@@ -215,7 +372,7 @@ impl<'a> Resolver<'a> {
         let is_arrow = if let Some((ns, name)) = head.split_once('/') {
             name == "=>"
                 && (ns == "malli.core"
-                    || self.aliases.get(ns) == Some(&"malli.core")
+                    || self.aliases.get(ns).map(String::as_str) == Some("malli.core")
                     || (ns == "m" && !self.aliases.contains_key("m")))
         } else {
             head == "=>" && self.malli_refer_arrow
@@ -228,6 +385,47 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    fn is_private_defn(
+        &self,
+        head: &str,
+        name_node: Node<'_>,
+        attr_map: Option<Node<'_>>,
+        trailing_attr: Option<Node<'_>>,
+    ) -> bool {
+        if matches!(head, "defn-" | "clojure.core/defn-") {
+            return true;
+        }
+        let map_is_private = |map_node: Node<'_>| {
+            if map_node.kind() != "map_lit" || map_node.has_error() {
+                return false;
+            }
+            let entries = forms(map_node);
+            let (pairs, rem) = entries.as_chunks::<2>();
+            rem.is_empty()
+                && pairs
+                    .iter()
+                    .any(|&[k, v]| self.text(k) == ":private" && self.text(v) == "true")
+        };
+        if attr_map.is_some_and(map_is_private) || trailing_attr.is_some_and(map_is_private) {
+            return true;
+        }
+        let mut cursor = name_node.walk();
+        for child in name_node.named_children(&mut cursor) {
+            if !matches!(child.kind(), "meta_lit" | "old_meta_lit") {
+                continue;
+            }
+            let value = child
+                .child_by_field_name("value")
+                .or_else(|| children(child).into_iter().next());
+            if let Some(v) = value
+                && (self.text(v) == ":private" || map_is_private(v))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     fn scan_defn_contract(&mut self, form: Node<'a>) {
         if form.kind() != "list_lit" || form.has_error() {
             return;
@@ -236,7 +434,8 @@ impl<'a> Resolver<'a> {
         let Some((&head, rest)) = parts.split_first() else {
             return;
         };
-        let Some("defn" | "defn-" | "clojure.core/defn" | "clojure.core/defn-") = self.symbol(head)
+        let Some(head_name @ ("defn" | "defn-" | "clojure.core/defn" | "clojure.core/defn-")) =
+            self.symbol(head)
         else {
             return;
         };
@@ -265,6 +464,10 @@ impl<'a> Resolver<'a> {
         if let Some(spec) =
             self.defn_contract(form, name_node, Some(fn_name), attr_map, trailing_attr)
         {
+            if !self.is_private_defn(head_name, name_node, attr_map, trailing_attr) {
+                self.exported_contracts
+                    .insert(fn_name.to_owned(), spec.clone());
+            }
             self.fn_contracts.insert(fn_name, spec);
         }
     }
@@ -317,6 +520,7 @@ impl<'a> Resolver<'a> {
                     for name in &parts[1..] {
                         if let Some(name) = self.binding(*name) {
                             self.excluded.insert(name);
+                            self.local_defs.insert(name);
                         } else {
                             self.all_excluded = true;
                         }
@@ -332,6 +536,7 @@ impl<'a> Resolver<'a> {
                     if let Some(name) = parts.get(1) {
                         if let Some(name) = self.binding(*name) {
                             self.excluded.insert(name);
+                            self.local_defs.insert(name);
                         } else {
                             self.all_excluded = true;
                         }
@@ -597,12 +802,10 @@ impl<'a> Resolver<'a> {
         let Some(name) = self.symbol(head) else {
             return unchecked("unresolved-call");
         };
-        if !env.contains(&name)
-            && !name.contains('/')
-            && let Some(spec) = self.fn_contracts.get(name)
-            && let Some(ac) = spec.arities.get(&args.len())
+        if let Some(spec) = self.lookup_contract(name, env)
+            && let Some(ac) = spec.arities.get(&args.len()).cloned()
         {
-            let checked = self.check_contract_args(name, args, ac, env, depth);
+            let checked = self.check_contract_args(name, args, &ac, env, depth);
             return Expr::ContractCall {
                 args: Box::new(checked),
             };
@@ -922,13 +1125,10 @@ impl<'a> Resolver<'a> {
         }
         let (&head, args) = nodes.split_first()?;
         let name = self.symbol(head)?;
-        if env.contains(&name) || name.contains('/') {
-            return None;
-        }
-        let spec = self.fn_contracts.get(name)?;
-        let ac = spec.arities.get(&args.len())?;
+        let spec = self.lookup_contract(name, env)?;
+        let ac = spec.arities.get(&args.len())?.clone();
         let ret = ac.ret.clone()?;
-        let checked = self.check_contract_args(name, args, ac, env, depth + 1);
+        let checked = self.check_contract_args(name, args, &ac, env, depth + 1);
         Some((span(node), checked, ret))
     }
 
@@ -946,13 +1146,9 @@ impl<'a> Resolver<'a> {
         let Some(name) = self.symbol(head) else {
             return false;
         };
-        !env.contains(&name)
-            && !name.contains('/')
-            && self
-                .fn_contracts
-                .get(name)
-                .and_then(|spec| spec.arities.get(&args.len()))
-                .is_some_and(|ac| ac.ret.is_some())
+        self.lookup_contract(name, env)
+            .and_then(|spec| spec.arities.get(&args.len()))
+            .is_some_and(|ac| ac.ret.is_some())
     }
 
     fn with_contract_args(
@@ -1090,10 +1286,8 @@ impl<'a> Resolver<'a> {
             );
         };
         let total_args = extra.len() + 1;
-        if !env.contains(&name)
-            && !name.contains('/')
-            && let Some(spec) = self.fn_contracts.get(name)
-            && let Some(ac) = spec.arities.get(&total_args)
+        if let Some(spec) = self.lookup_contract(name, env)
+            && let Some(ac) = spec.arities.get(&total_args).cloned()
         {
             let mut arg_exprs: Vec<(Span, Expr)> = Vec::with_capacity(total_args);
             if matches!(pos, ThreadPos::First) {

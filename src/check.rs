@@ -6,6 +6,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::document::{Diagnostic, Document, Mode};
+use crate::parse::{ParsedSource, clojure_parser};
+use crate::resolve::{self, WorkspaceContracts};
 
 const IGNORED_DIRS: &[&str] = &[
     ".git",
@@ -83,9 +85,22 @@ pub fn check_file(path: &Path, mode: Mode) -> io::Result<Vec<Diagnostic>> {
 
 pub fn check_paths(inputs: &[PathBuf], mode: Mode) -> io::Result<Vec<FileDiagnostic>> {
     let files = collect_paths(inputs)?;
-    let mut all = Vec::new();
+    let mut sources = Vec::with_capacity(files.len());
+    let mut workspace = WorkspaceContracts::new();
+    let mut parser = clojure_parser().map_err(io::Error::other)?;
     for path in files {
-        let diagnostics = check_file(&path, mode)?;
+        let text = fs::read_to_string(&path)?;
+        if let Some(parsed) = ParsedSource::parse(&mut parser, &text)
+            && let Some((ns, contracts)) = resolve::extract_namespace_contracts(&parsed)
+        {
+            workspace.merge_namespace(ns, contracts);
+        }
+        sources.push((path, text));
+    }
+    let mut all = Vec::new();
+    for (path, text) in sources {
+        let doc = Document::check_with_contracts(text, 0, &workspace)?;
+        let diagnostics = doc.diagnostics(mode);
         let display = normalize_path(&path);
         for diagnostic in diagnostics {
             all.push(FileDiagnostic {
