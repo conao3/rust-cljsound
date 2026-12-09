@@ -78,11 +78,11 @@ Measured with the release binary (`cljsound check <dir>`, Linux x86-64, median o
 
 | Repository | Scope | Files | Diagnostics (`parallel` / `standalone`) | Median (`parallel`) | Median (`standalone`) |
 | --- | --- | ---: | --- | ---: | ---: |
-| [clojure-lsp](https://github.com/clojure-lsp/clojure-lsp/tree/8633c3d8b7795e487c50712d67a1d1110a8fa34f/lib/src) | `lib/src` | 68 | 0 / 0 | 115.4 ms | 94.5 ms |
-| [clojure/clojure](https://github.com/clojure/clojure/tree/979233bb1047b8ffa3979024c97d02aa4c289e3a/src/clj) | `src/clj` | 49 | 0 / 0 | 95.5 ms | 100.4 ms |
-| [leanfran](https://github.com/conao3/lean-leanfran/tree/e10704ff233cb38bde940fdb4bd0338329e25a4e/langs/Clojure/src/leanfran) | `langs/Clojure/src/leanfran` | 7 | 0 / 0 | 36.6 ms | 41.0 ms |
+| [clojure-lsp](https://github.com/clojure-lsp/clojure-lsp/tree/8633c3d8b7795e487c50712d67a1d1110a8fa34f/lib/src) | `lib/src` | 68 | 0 / 0 | 131.9 ms | 122.1 ms |
+| [clojure/clojure](https://github.com/clojure/clojure/tree/979233bb1047b8ffa3979024c97d02aa4c289e3a/src/clj) | `src/clj` | 49 | 0 / 0 | 129.4 ms | 131.0 ms |
+| [leanfran](https://github.com/conao3/lean-leanfran/tree/e10704ff233cb38bde940fdb4bd0338329e25a4e/langs/Clojure/src/leanfran) | `langs/Clojure/src/leanfran` | 7 | 0 / 0 | 29.6 ms | 39.1 ms |
 
-On the pinned `clojure-lsp` and `leanfran` corpora, M3 resolves **431 / 1,627** and **134 / 416** syntactic core-call candidates (+75% and +63% over M2), and catches the injected `:line` → `:lin` fault in `clojure_lsp.shared/position->row-col` via `{:malli/schema ...}`, `(m/=> ...)`, or destructured `[{:keys [lin character]}]`. See [docs/corpus-evaluation.md](docs/corpus-evaluation.md#m3-corpus-reevaluation) for full per-call tables, mutation tests, and reproduction steps.
+On the pinned `clojure-lsp` and `leanfran` corpora, `cljsound` resolves **566 / 1,627** (34.8%) and **156 / 416** (37.5%) syntactic core-call candidates with zero false positives, and catches the injected `:line` → `:lin` fault in `clojure_lsp.shared/position->row-col` via `{:malli/schema ...}`, `(m/=> ...)`, or destructured `[{:keys [lin character]}]`. See [docs/corpus-evaluation.md](docs/corpus-evaluation.md#m4-corpus-reevaluation) for full per-call tables, mutation tests, and reproduction steps.
 
 ## Install
 
@@ -185,7 +185,7 @@ jobs:
      [(inc (:line position)) (inc (:character position))])
    ```
 
-Supported input schemas include `:int`, `:boolean`, `:string`, `:keyword`, `:nil`, `:any`, `[:maybe T]`, `[:or ...]`, `[:enum ...]`, `[:vector T]`, `[:sequential T]`, multi-arity `[:function [:=> ...] ...]`, and both **open** (`[:map ...]`) and **closed** (`[:map {:closed true} ...]`) maps with required or `{:optional true}` keyword fields. Open maps type their declared fields while keeping undeclared keys unchecked (never falsely assuming absence). Resulting hovers and diagnostics are labeled `(under the Malli input contract)`.
+Supported schemas include `:int`, `:boolean`, `:string`, `:keyword`, `:nil`, `:any`, `[:maybe T]`, `[:or ...]`, `[:enum ...]`, `[:vector T]`, `[:sequential T]`, multi-arity `[:function [:=> ...] ...]`, and both **open** (`[:map ...]`) and **closed** (`[:map {:closed true} ...]`) maps with required or `{:optional true}` keyword fields. Open maps type their declared fields while keeping undeclared keys unchecked (never falsely assuming absence). For same-file contracted functions, `cljsound` also checks call-site arguments against declared parameter schemas and propagates declared return types through `let`, `when-let`/`if-let`/`if-some`/`when-some`, threading pipelines, and core calls. Resulting hovers and diagnostics are labeled `(under the Malli input contract)`.
 
 ## Editor integration (LSP)
 
@@ -223,7 +223,7 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
 
 The Lean 4 model and soundness proof cover JVM Clojure 1.12.7 literals, local variables, closed and open keyword maps, local `let`, `if`, `some?`, two- and three-argument `get`, keyword lookup, map destructuring guards (`destructMap`), vectors and sequences, `first`, `rest`, `next`, `count`, `assoc` on keyword maps, `conj` on vectors and sequences, and integer `inc`, `+`, `-`, `*`, and numeric comparisons (including unary `+`/`*` preserving `nil` and short-circuiting comparison chains).
 
-The resolver lowers map destructuring (`{:keys [...]}`, `{:ns/keys [...]}`, `{sym :kw}`, nested patterns, `:or`, `:as`), vector destructuring (`[a b & more :as v]`), `when`, `when-not`, `if-not`, `when-let`, `when-some`, `if-let`, `if-some`, `and`, `or`, `cond`, `loop`, and single-/multi-arity `defn`/`defn-` into this verified core.
+The resolver lowers map destructuring (`{:keys [...]}`, `{:ns/keys [...]}`, `{sym :kw}`, nested patterns, `:or`, `:as`), vector destructuring (`[a b & more :as v]`), `when`, `when-not`, `if-not`, `when-let`, `when-some`, `if-let`, `if-some`, `and`, `or`, `cond`, `case`, `->`, `->>`, `some->`, `some->>`, `cond->`, `cond->>`, `loop`, `defmethod`, and single-/multi-arity `defn`/`defn-` into this verified core.
 
 For any accepted expression in this fragment whose free variables satisfy their declared types, evaluation terminates without a modeled type error and preserves its inferred type. Value-dependent runtime errors (such as `Long` overflow) are distinct from type errors. Forms outside the modeled fragment remain unchecked rather than producing false positives.
 
@@ -231,11 +231,11 @@ For any accepted expression in this fragment whose free variables satisfy their 
 
 The Lean theorem applies to the formal model, not arbitrary JVM Clojure execution. End-to-end reliability also depends on:
 
-- The Lean 4 kernel and stated semantics/typing definitions. Agreement with JVM Clojure 1.12.7 is checked by 78 differential oracle tests (`make check-oracle`), not a formal proof about the JVM.
+- The Lean 4 kernel and stated semantics/typing definitions. Agreement with JVM Clojure 1.12.7 is checked by 83 differential oracle tests (`make check-oracle`), not a formal proof about the JVM.
 - Tree-sitter and `tree-sitter-clojure`, plus Rust source decoding, CST-to-AST lowering, name resolution, and source-span mapping.
 - `leanfran`'s Rust translation/runtime and Rust/C toolchains.
 - Rust CLI/SARIF/LSP orchestration (file discovery, UTF-16 position conversion, JSON-RPC framing).
-- Written Malli input contracts, when present (`cljsound` assumes callers satisfy declared input contracts and does not check callers or runtime schemas).
+- Written Malli contracts, when present (`cljsound` checks same-file call sites when argument types are known, assumes declared parameter/return contracts, and does not run Malli at runtime).
 
 ## Development
 
