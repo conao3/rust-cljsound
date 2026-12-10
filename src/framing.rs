@@ -9,7 +9,7 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-pub fn read(input: &mut impl BufRead) -> io::Result<Option<Value>> {
+pub fn read(input: &mut impl BufRead) -> io::Result<Option<Result<Value, serde_json::Error>>> {
     let mut length = None;
     let mut bytes_left = MAX_HEADER;
     let mut line = String::new();
@@ -45,9 +45,7 @@ pub fn read(input: &mut impl BufRead) -> io::Result<Option<Value>> {
     }
     let mut message = vec![0; length.ok_or_else(|| invalid("missing LSP Content-Length"))?];
     input.read_exact(&mut message)?;
-    serde_json::from_slice(&message)
-        .map(Some)
-        .map_err(io::Error::other)
+    Ok(Some(serde_json::from_slice(&message)))
 }
 
 pub fn write(output: &mut impl Write, value: &Value) -> io::Result<()> {

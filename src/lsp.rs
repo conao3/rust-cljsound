@@ -71,7 +71,14 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
     let mut documents = HashMap::<String, Document>::new();
     let mut file_contracts = HashMap::<String, FileContracts>::new();
     let mut workspace = WorkspaceContracts::new();
-    while let Some(message) = framing::read(&mut input)? {
+    while let Some(frame) = framing::read(&mut input)? {
+        let message = match frame {
+            Ok(message) => message,
+            Err(_) => {
+                framing::write(&mut output, &failure(&Value::Null, -32700, "Parse error"))?;
+                continue;
+            }
+        };
         let id = message.get("id");
         let params = || message.get("params").cloned().unwrap_or(Value::Null);
         let method = message
