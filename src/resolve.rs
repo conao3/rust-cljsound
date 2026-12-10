@@ -946,6 +946,17 @@ impl<'a, 'w> Resolver<'a, 'w> {
         })
     }
 
+    fn is_truthy_literal(&self, n: Node<'_>) -> bool {
+        if n.is_error() || n.is_missing() || n.has_error() {
+            return false;
+        }
+        match n.kind() {
+            "kwd_lit" | "str_lit" | "num_lit" => true,
+            "bool_lit" => self.text(n) == "true",
+            _ => false,
+        }
+    }
+
     fn cond(&self, nodes: &[Node<'_>], env: &mut Vec<&'a str>, depth: usize) -> Expr {
         let (pairs, remainder) = nodes.as_chunks::<2>();
         if !remainder.is_empty() || pairs.len() > MAX_SEQUENCE {
@@ -953,7 +964,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
         }
         pairs.iter().rev().fold(Expr::Nil, |no, &[test, yes]| {
             let yes = self.lower(yes, env, depth);
-            if self.keyword(test) == Some("else") {
+            if self.is_truthy_literal(test) {
                 return yes;
             }
             Expr::IfE {
