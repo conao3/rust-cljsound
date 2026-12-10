@@ -241,3 +241,54 @@ fn check_resolves_malli_contracts_across_files_and_namespaces() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn check_reports_path_for_non_utf8_file() {
+    let root = temp_dir("non-utf8");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/bad.clj"), [0xff_u8]).unwrap();
+    fs::write(
+        root.join("src/other.clj"),
+        "(let [m {:n nil}] (inc (get m :n 0)))\n",
+    )
+    .unwrap();
+
+    let output = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args(["check", "src"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("bad.clj"), "stderr was: {stderr}");
+
+    let missing_path = root.join("missing.clj");
+    let missing = Command::new(cljsound_bin())
+        .args(["check", missing_path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    let missing_stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        missing_stderr.contains("missing.clj"),
+        "stderr was: {missing_stderr}"
+    );
+
+    let check_file = Command::new(cljsound_bin())
+        .args([
+            "check",
+            "check-file",
+            "--path",
+            root.join("src/bad.clj").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(check_file.status.code(), Some(2));
+    let check_file_stderr = String::from_utf8_lossy(&check_file.stderr);
+    assert!(
+        check_file_stderr.contains("bad.clj"),
+        "stderr was: {check_file_stderr}"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

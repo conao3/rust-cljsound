@@ -31,6 +31,10 @@ pub struct FileDiagnostic {
     pub diagnostic: Diagnostic,
 }
 
+fn io_error_with_path(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
 pub fn collect_paths(inputs: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     let default = [PathBuf::from(".")];
     let roots = if inputs.is_empty() {
@@ -40,7 +44,7 @@ pub fn collect_paths(inputs: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     };
     let mut files = Vec::new();
     for root in roots {
-        let meta = fs::metadata(root)?;
+        let meta = fs::metadata(root).map_err(|error| io_error_with_path(root, error))?;
         if meta.is_file() {
             files.push(root.clone());
         } else if meta.is_dir() {
@@ -53,10 +57,12 @@ pub fn collect_paths(inputs: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
 }
 
 fn walk_dir(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let file_type = entry.file_type()?;
+    for entry in fs::read_dir(dir).map_err(|error| io_error_with_path(dir, error))? {
+        let entry = entry.map_err(|error| io_error_with_path(dir, error))?;
         let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|error| io_error_with_path(&path, error))?;
         if file_type.is_dir() {
             let skip = entry
                 .file_name()
@@ -79,7 +85,8 @@ fn is_clojure_source(path: &Path) -> bool {
 }
 
 pub fn check_file(path: &Path, mode: Mode) -> io::Result<Vec<Diagnostic>> {
-    let doc = Document::check(fs::read_to_string(path)?, 0)?;
+    let text = fs::read_to_string(path).map_err(|error| io_error_with_path(path, error))?;
+    let doc = Document::check(text, 0)?;
     Ok(doc.diagnostics(mode))
 }
 
@@ -89,7 +96,7 @@ pub fn check_paths(inputs: &[PathBuf], mode: Mode) -> io::Result<Vec<FileDiagnos
     let mut workspace = WorkspaceContracts::new();
     let mut parser = clojure_parser().map_err(io::Error::other)?;
     for path in files {
-        let text = fs::read_to_string(&path)?;
+        let text = fs::read_to_string(&path).map_err(|error| io_error_with_path(&path, error))?;
         if let Some(parsed) = ParsedSource::parse(&mut parser, &text)
             && let Some((ns, contracts)) = resolve::extract_namespace_contracts(&parsed)
         {
