@@ -71,7 +71,14 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
     let mut documents = HashMap::<String, Document>::new();
     let mut file_contracts = HashMap::<String, FileContracts>::new();
     let mut workspace = WorkspaceContracts::new();
-    while let Some(message) = framing::read(&mut input)? {
+    while let Some(frame) = framing::read(&mut input)? {
+        let message = match frame {
+            Ok(message) => message,
+            Err(_) => {
+                framing::write(&mut output, &failure(&Value::Null, -32700, "Parse error"))?;
+                continue;
+            }
+        };
         let id = message.get("id");
         let params = || message.get("params").cloned().unwrap_or(Value::Null);
         let method = message
@@ -89,8 +96,11 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                     {
                         mode = new_mode;
                     }
-                    if let Some(root) = workspace_root(&message) {
-                        index_workspace_root(&root, &mut file_contracts);
+                    let roots = workspace_roots(&message);
+                    if !roots.is_empty() {
+                        for root in &roots {
+                            index_workspace_root(root, &mut file_contracts);
+                        }
                         workspace = WorkspaceContracts::from_entries(file_contracts.values());
                     }
                     state = State::Running;
@@ -301,16 +311,27 @@ fn republish_others(
     Ok(())
 }
 
-fn workspace_root(message: &Value) -> Option<PathBuf> {
-    let uri = message
-        .pointer("/params/rootUri")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            message
-                .pointer("/params/workspaceFolders/0/uri")
-                .and_then(Value::as_str)
-        })?;
-    uri_to_path(uri).filter(|path| path.is_dir())
+fn workspace_roots(message: &Value) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(folders) = message
+        .pointer("/params/workspaceFolders")
+        .and_then(Value::as_array)
+    {
+        for folder in folders {
+            if let Some(uri) = folder.get("uri").and_then(Value::as_str)
+                && let Some(path) = uri_to_path(uri).filter(|path| path.is_dir())
+            {
+                roots.push(path);
+            }
+        }
+    }
+    if roots.is_empty()
+        && let Some(uri) = message.pointer("/params/rootUri").and_then(Value::as_str)
+        && let Some(path) = uri_to_path(uri).filter(|path| path.is_dir())
+    {
+        roots.push(path);
+    }
+    roots
 }
 
 fn index_workspace_root(root: &Path, file_contracts: &mut HashMap<String, FileContracts>) {

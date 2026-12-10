@@ -3,14 +3,11 @@ use std::io::{BufRead, Cursor, Read};
 use cljsound::{document::Mode, lsp};
 use serde_json::{Value, json};
 
-fn run(messages: Vec<Value>) -> (bool, Vec<Value>) {
-    let input: String = messages
-        .into_iter()
-        .map(|msg| {
-            let msg = msg.to_string();
-            format!("Content-Length: {}\r\n\r\n{msg}", msg.len())
-        })
-        .collect();
+fn frame(body: &str) -> String {
+    format!("Content-Length: {}\r\n\r\n{body}", body.len())
+}
+
+fn run_raw(input: &str) -> (bool, Vec<Value>) {
     let mut output = Vec::new();
     let exited = lsp::serve(Cursor::new(input), &mut output, Mode::Parallel).unwrap();
     let mut output = Cursor::new(output);
@@ -32,6 +29,14 @@ fn run(messages: Vec<Value>) -> (bool, Vec<Value>) {
         responses.push(serde_json::from_slice(&body).unwrap());
     }
     (exited, responses)
+}
+
+fn run(messages: Vec<Value>) -> (bool, Vec<Value>) {
+    let input: String = messages
+        .into_iter()
+        .map(|msg| frame(&msg.to_string()))
+        .collect();
+    run_raw(&input)
 }
 
 #[test]
@@ -135,4 +140,92 @@ fn cross_file_contracts_index_workspace_and_republish_on_schema_edit() {
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn invalid_json_body_returns_parse_error_and_keeps_serving() {
+    let input = [
+        frame(&json!({"id": 1, "method": "initialize", "params": {}}).to_string()),
+        frame("{"),
+        frame(&json!({"id": 2, "method": "shutdown"}).to_string()),
+        frame(&json!({"method": "exit"}).to_string()),
+    ]
+    .concat();
+    let (exited, responses) = run_raw(&input);
+    assert!(exited);
+    assert_eq!(responses.len(), 3, "{responses:?}");
+    assert_eq!(responses[0]["id"], 1);
+    assert!(responses[1]["id"].is_null());
+    assert_eq!(responses[1]["error"]["code"], -32700);
+    assert_eq!(responses[2]["id"], 2);
+    assert!(responses[2]["result"].is_null());
+}
+
+#[test]
+fn workspace_folders_indexes_contracts_across_all_roots() {
+    use std::fs;
+    let base = std::env::temp_dir().join(format!("cljsound-lsp-multiroot-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let folder1 = base.join("folder1");
+    let folder2 = base.join("folder2");
+    fs::create_dir_all(folder1.join("src/app")).unwrap();
+    fs::create_dir_all(folder2.join("src/lib")).unwrap();
+
+    let caller_path = folder1.join("src/app/caller.clj");
+    let contract_path = folder2.join("src/lib/pos.clj");
+    let caller_src = concat!(
+        "(ns app.caller (:require [lib.pos :as pos]))\n",
+        "(defn bad-call [] (pos/row {:line \"not-an-int\"}))\n",
+    );
+    let contract_src = concat!(
+        "(ns lib.pos)\n",
+        "(defn row\n",
+        "  {:malli/schema [:=> [:cat [:map {:closed true} [:line :int]]] :int]}\n",
+        "  [{:keys [line]}]\n",
+        "  (inc line))\n",
+    );
+    fs::write(&caller_path, caller_src).unwrap();
+    fs::write(&contract_path, contract_src).unwrap();
+
+    let folder1_uri = format!("file://{}", folder1.display());
+    let folder2_uri = format!("file://{}", folder2.display());
+    let caller_uri = format!("file://{}", caller_path.display());
+
+    let (exited, responses) = run(vec![
+        json!({
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "rootUri": folder1_uri,
+                "workspaceFolders": [
+                    {"uri": folder1_uri, "name": "folder1"},
+                    {"uri": folder2_uri, "name": "folder2"}
+                ]
+            }
+        }),
+        json!({"method": "initialized", "params": {}}),
+        json!({
+            "method": "textDocument/didOpen",
+            "params": {"textDocument": {"uri": caller_uri, "version": 1, "text": caller_src}}
+        }),
+        json!({"id": 2, "method": "shutdown"}),
+        json!({"method": "exit"}),
+    ]);
+    assert!(exited);
+
+    let caller_publishes: Vec<_> = responses
+        .iter()
+        .filter(|msg| {
+            msg.get("method").and_then(Value::as_str) == Some("textDocument/publishDiagnostics")
+                && msg["params"]["uri"] == caller_uri
+        })
+        .collect();
+    assert_eq!(caller_publishes.len(), 1, "{responses:?}");
+    let diags = caller_publishes[0]["params"]["diagnostics"]
+        .as_array()
+        .unwrap();
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0]["code"], "definite-type-error");
+
+    let _ = fs::remove_dir_all(&base);
 }
