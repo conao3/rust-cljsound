@@ -1,12 +1,31 @@
+<p align="center">
+  <img src="docs/assets/banner.png" alt="cljsound: Fast Lean-verified static type checker and LSP server for Clojure" width="880">
+</p>
+
+<p align="center"><strong>Fast Lean-verified static type checker and LSP server for Clojure</strong></p>
+
+<p align="center">
+  <a href="https://crates.io/crates/cljsound"><img src="https://img.shields.io/crates/v/cljsound" alt="crates.io"></a>
+  <a href="https://github.com/conao3/rust-cljsound/releases"><img src="https://img.shields.io/github/v/release/conao3/rust-cljsound" alt="GitHub Release"></a>
+  <a href="https://github.com/conao3/rust-cljsound/actions/workflows/ci.yml"><img src="https://github.com/conao3/rust-cljsound/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/rust-cljsound" alt="License: Apache-2.0"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-edition%202024-orange" alt="Rust edition 2024"></a>
+  <a href="lean/lean-toolchain"><img src="https://img.shields.io/badge/Lean-v4.35.0-blue" alt="Lean v4.35.0"></a>
+  <a href="https://github.com/conao3/rust-cljsound/stargazers"><img src="https://img.shields.io/github/stars/conao3/rust-cljsound?style=flat" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
+  <a href="#one-command-solution">Quick Start</a> |
+  <a href="#real-world-clojure-oss-benchmarks">Benchmarks</a> |
+  <a href="#install">Install</a> |
+  <a href="#cli-and-ci-sarif--github-code-scanning">CLI & CI</a> |
+  <a href="#malli-input-contracts">Malli</a> |
+  <a href="#editor-integration-lsp">LSP</a> |
+  <a href="#proof-scope">Proof Scope</a> |
+  <a href="#development">Development</a>
+</p>
+
 # cljsound
-
-**A fast, Lean-verified static type checker and LSP server for Clojure.**
-
-[![CI](https://github.com/conao3/rust-cljsound/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/conao3/rust-cljsound/actions/workflows/ci.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/conao3/rust-cljsound)](https://github.com/conao3/rust-cljsound/releases)
-[![License: Apache-2.0](https://img.shields.io/github/license/conao3/rust-cljsound)](LICENSE)
-[![Rust edition 2024](https://img.shields.io/badge/Rust-edition%202024-orange)](Cargo.toml)
-[![Lean v4.35.0](https://img.shields.io/badge/Lean-v4.35.0-blue)](lean/lean-toolchain)
 
 **cljsound** combines **Clojure** and **soundness**: its core type checker is formally proven sound in Lean 4, compiled to native Rust via [leanfran](https://github.com/conao3/lean-leanfran), and runs in milliseconds with zero JVM startup and zero false positives across tested OSS repositories.
 
@@ -86,7 +105,7 @@ On the pinned `clojure-lsp` and `leanfran` corpora, `cljsound` resolves **566 / 
 
 ## Install
 
-`cljsound` is a single native binary — no JVM, Clojure, or Lean 4 installation is required to run it.
+`cljsound` ships as a single native binary. You don't need a JVM, Clojure, or Lean 4 installation to run it.
 
 ### GitHub Releases (prebuilt binaries)
 
@@ -108,7 +127,7 @@ nix profile add github:conao3/rust-cljsound
 
 ### Cargo
 
-Install from crates.io (once published) or directly from Git — both build from the checked-in generated Rust sources without requiring Lean 4 or a JVM:
+Install from crates.io or directly from Git. Both build from the checked-in generated Rust sources without requiring Lean 4 or a JVM:
 
 ```sh
 cargo install cljsound --locked
@@ -163,7 +182,7 @@ jobs:
 
 ## Malli input contracts
 
-`cljsound` reads existing Malli function schemas directly as data — it does not evaluate workspace code or run Malli at runtime. All four declaration styles are supported:
+`cljsound` reads existing Malli function schemas directly as data. It doesn't evaluate workspace code or run Malli at runtime. All 4 declaration styles are supported:
 
 1. **`defn` / `defn-` attr-map**:
    ```clojure
