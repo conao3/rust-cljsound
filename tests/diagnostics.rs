@@ -754,6 +754,29 @@ fn nil_tests_do_not_narrow_the_opposite_outcome() {
 }
 
 #[test]
+fn nil_tests_on_two_locals_combine_their_refinements() {
+    let f = "(defn f {:malli/schema [:=> [:cat :string] :boolean]} [s] (= s \"a\"))\n";
+    let schema = "{:malli/schema [:=> [:cat [:maybe :string] [:maybe :string]] :boolean]}";
+    for (body, count) in [
+        ("(and x y (f x) (f y))", 0),
+        ("(if (or (nil? x) (nil? y)) false (and (f x) (f y)))", 0),
+        (
+            "(cond (nil? x) false (nil? y) false :else (and (f x) (f y)))",
+            0,
+        ),
+        ("(if (or (nil? x) (nil? y)) (f y) false)", 1),
+        ("(cond (nil? x) false :else (and (f x) (f y)))", 1),
+    ] {
+        let source = format!("{f}(defn g {schema} [x y] {body})");
+        let doc = Document::check(source, 1).unwrap();
+        for mode in [Mode::Parallel, Mode::Standalone] {
+            let diagnostics = doc.diagnostics(mode);
+            assert_eq!(diagnostics.len(), count, "{body}: {diagnostics:?}");
+        }
+    }
+}
+
+#[test]
 fn logical_forms_keep_operand_value_types() {
     for (source, count) in [
         ("(defn p [m] (inc (or (:port m) 8080)))", 0),

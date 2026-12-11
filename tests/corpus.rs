@@ -93,7 +93,15 @@ fn lowered(exprs: &[Expr]) -> HashMap<ByteRange, &Expr> {
             | Expr::LetE {
                 value, body: rest, ..
             }
-            | Expr::Seq { first: value, rest } => stack.extend([value.as_ref(), rest.as_ref()]),
+            | Expr::Seq { first: value, rest }
+            | Expr::AndE {
+                left: value,
+                right: rest,
+            }
+            | Expr::OrE {
+                left: value,
+                right: rest,
+            } => stack.extend([value.as_ref(), rest.as_ref()]),
             Expr::IfE { test, yes, no } => stack.extend([test.as_ref(), yes.as_ref(), no.as_ref()]),
             Expr::Get { map, key, fallback }
             | Expr::Assoc {
@@ -105,6 +113,7 @@ fn lowered(exprs: &[Expr]) -> HashMap<ByteRange, &Expr> {
             }
             Expr::Inc { arg }
             | Expr::SomeQ { arg }
+            | Expr::NotE { arg }
             | Expr::Collection { arg, .. }
             | Expr::NumericIdentity { arg, .. }
             | Expr::DestructMap { arg }
