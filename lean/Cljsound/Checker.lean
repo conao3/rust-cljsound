@@ -29,8 +29,8 @@ abbrev TEnv := List (Option Ty)
 def constrain (env : TEnv) (i : Nat) (f : Ty → Ty) : TEnv :=
   env.modify i (Option.map f)
 
-def refineEnv (env : TEnv) (test : CoreExpr) (branch : Bool) : TEnv :=
-  match test.bare with
+def refineAtom (env : TEnv) (test : CoreExpr) (branch : Bool) : TEnv :=
+  match test with
   | .someQ arg =>
     match arg.bare with
     | .var i => constrain env i (keepNil (!branch))
@@ -42,6 +42,20 @@ def refineEnv (env : TEnv) (test : CoreExpr) (branch : Bool) : TEnv :=
   | .var i =>
     if branch then constrain env i (keepNil false) else constrain env i keepFalsy
   | _ => env
+
+-- Occurrence typing: `refineEnv env test b` narrows the local bindings in `env`
+-- to what holds whenever `test` evaluates to a value whose truthiness is `b`.
+-- `and` refines only its true outcome and `or` only its false outcome; each
+-- chains the refinements of its operands from left to right.
+def refineEnv (env : TEnv) (test : CoreExpr) (branch : Bool) : TEnv :=
+  match test with
+  | .at _ e => refineEnv env e branch
+  | .notE arg => refineEnv env arg (!branch)
+  | .andE left right =>
+    if branch then refineEnv (refineEnv env left true) right true else env
+  | .orE left right =>
+    if branch then env else refineEnv (refineEnv env left false) right false
+  | test => refineAtom env test branch
 
 def result (v : Verdict) : Inference := ⟨v, [], false, false⟩
 
@@ -63,11 +77,11 @@ def child (span : Span) (a : Inference) : Inference :=
 def contextArg : CoreExpr → Bool
   | .at span e => span.start < span.stop && contextArg e
   | .seq _ e | .collection _ e | .numericIdentity _ e | .destructMap e | .checkArg _ _ e
-  | .inc e | .someQ e =>
+  | .inc e | .someQ e | .notE e =>
     contextArg e
   | .entry _ a b | .vectorCons a b | .conj a b | .numeric _ a b => contextArg a || contextArg b
   | .assoc m k v => contextArg m || contextArg k || contextArg v
-  | .var _ | .get .. | .ifE .. | .letE .. => true
+  | .var _ | .get .. | .ifE .. | .letE .. | .andE .. | .orE .. => true
   | _ => false
 
 def numericResult (op : NumericOp) (a b : Ty) (contextual : Bool) : Inference :=
@@ -211,6 +225,23 @@ def infer (env : TEnv) : CoreExpr → Inference
         | _, _ => blocked v
     { result verdict with findings := a.findings ++ b.findings ++ c.findings }
   | .someQ arg => withType (infer env arg) fun _ => result (.accepted .bool)
+  | .notE arg => withType (infer env arg) fun _ => result (.accepted .bool)
+  | .andE left right =>
+    let a := infer env left
+    let b := infer (refineEnv env left true) right
+    let verdict := match a.verdict, b.verdict with
+      | .accepted l, .accepted r => .accepted (join r (keepFalsy l))
+      | .accepted _, w => blocked w
+      | v, _ => blocked v
+    { result verdict with findings := a.findings ++ b.findings }
+  | .orE left right =>
+    let a := infer env left
+    let b := infer (refineEnv env left false) right
+    let verdict := match a.verdict, b.verdict with
+      | .accepted l, .accepted r => .accepted (join (keepNil false l) r)
+      | .accepted _, w => blocked w
+      | v, _ => blocked v
+    { result verdict with findings := a.findings ++ b.findings }
   | .inc arg => withType (infer env arg) fun actual =>
     let (verdict, diagnostic) := match intCoverage actual with
       | .empty => (.accepted .never, false)

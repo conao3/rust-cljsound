@@ -165,15 +165,21 @@ def run (env : VEnv) : CoreExpr → Outcome
   | .ifE test yes no => (run env test).bind fun v =>
     if v.truthy then run env yes else run env no
   | .someQ arg => (run env arg).bind fun v => .ok (.bool (!v.isNil))
+  | .notE arg => (run env arg).bind fun v => .ok (.bool (!v.truthy))
+  | .andE left right => (run env left).bind fun v =>
+    if v.truthy then run env right else .ok v
+  | .orE left right => (run env left).bind fun v =>
+    if v.truthy then .ok v else run env right
   | .inc arg => (run env arg).bind incValue
   | .get map key fallback => (run env map).bind fun m =>
     (run env key).bind fun k => (run env fallback).bind (getOutcome m k)
 
 def CoreExpr.cost : CoreExpr → Nat
-  | .at _ e | .someQ e | .inc e | .collection _ e | .numericIdentity _ e | .destructMap e
-  | .checkArg _ _ e =>
+  | .at _ e | .someQ e | .notE e | .inc e | .collection _ e | .numericIdentity _ e
+  | .destructMap e | .checkArg _ _ e =>
     e.cost + 1
-  | .entry _ l r | .vectorCons l r | .numeric _ l r | .conj l r | .seq l r | .letE _ l r =>
+  | .entry _ l r | .vectorCons l r | .numeric _ l r | .conj l r | .seq l r | .letE _ l r
+  | .andE l r | .orE l r =>
     max l.cost r.cost + 1
   | .get a b c | .ifE a b c | .assoc a b c => max a.cost (max b.cost c.cost) + 1
   | _ => 1

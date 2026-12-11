@@ -67,6 +67,9 @@ inductive CoreExpr where
   | seq (first rest : CoreExpr)
   | ifE (test yes no : CoreExpr)
   | someQ (arg : CoreExpr)
+  | notE (arg : CoreExpr)
+  | andE (left right : CoreExpr)
+  | orE (left right : CoreExpr)
   | inc (arg : CoreExpr)
   | get (map key fallback : CoreExpr)
   deriving Repr, DecidableEq

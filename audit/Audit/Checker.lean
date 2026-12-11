@@ -31,18 +31,18 @@ private def genExpr : Nat → Gen CoreExpr
       .numeric numeric a b, .vectorCons a .emptyVector, .conj a b, .assoc a (.kw "n") c,
       .assumeInputs [some .int64] a, .checkArg "f" .int64 a, .contractCall a,
       .assumeCall ⟨0, 2⟩ a .int64 b, .destructMap a, .numericIdentity false a,
-      .numericIdentity true a] (by simp)
+      .numericIdentity true a, .notE a, .andE a b, .orE a b] (by simp)
 
 instance : Arbitrary CoreExpr where
   arbitrary := genExpr 2
 
 instance : Shrinkable CoreExpr where
   shrink
-    | .at _ a | .inc a | .someQ a | .collection _ a | .assumeInputs _ a
+    | .at _ a | .inc a | .someQ a | .notE a | .collection _ a | .assumeInputs _ a
     | .checkArg _ _ a | .contractCall a | .destructMap a | .numericIdentity _ a => [a]
     | .ifE a b c | .get a b c | .assoc a b c => [a, b, c]
     | .entry _ a b | .letE _ a b | .seq a b | .numeric _ a b | .vectorCons a b
-    | .conj a b | .assumeCall _ a _ b => [a, b]
+    | .conj a b | .assumeCall _ a _ b | .andE a b | .orE a b => [a, b]
     | _ => []
 
 private def genTy : Nat → Gen Ty
@@ -84,6 +84,10 @@ theorem contextArg_examples :
     contextArg (.inc (.var 0)) = true ∧
     contextArg (.inc (.int64 0)) = false ∧
     contextArg (.someQ (.var 0)) = true ∧
+    contextArg (.notE (.var 0)) = true ∧
+    contextArg (.notE .nil) = false ∧
+    contextArg (.andE .nil .nil) = true ∧
+    contextArg (.orE .nil .nil) = true ∧
     contextArg (.entry "n" (.var 0) .emptyMap) = true ∧
     contextArg (.vectorCons (.var 0) .emptyVector) = true ∧
     contextArg (.conj .nil (.var 0)) = true ∧
@@ -93,6 +97,33 @@ theorem contextArg_examples :
     contextArg (.numeric .add .nil .nil) = false := by decide
 
 #assay contextArg using contextArg_examples
+
+private def maybeStrBool : TEnv := [some (.union .nil .str), some .bool]
+
+theorem refineEnv_examples :
+    refineEnv maybeStrBool (.someQ (.var 0)) true = [some .str, some .bool] ∧
+    refineEnv maybeStrBool (.someQ (.var 0)) false = [some .nil, some .bool] ∧
+    refineEnv maybeStrBool (.at ⟨0, 1⟩ (.someQ (.at ⟨0, 1⟩ (.var 0)))) true =
+      [some .str, some .bool] ∧
+    refineEnv maybeStrBool (.var 0) true = [some .str, some .bool] ∧
+    refineEnv maybeStrBool (.var 0) false = [some .nil, some .bool] ∧
+    refineEnv maybeStrBool (.notE (.someQ (.var 0))) true = [some .nil, some .bool] ∧
+    refineEnv maybeStrBool (.notE (.someQ (.var 0))) false = [some .str, some .bool] ∧
+    refineEnv maybeStrBool (.notE (.notE (.var 0))) true = [some .str, some .bool] ∧
+    refineEnv maybeStrBool (.andE (.var 1) (.someQ (.var 0))) true = [some .str, some .bool] ∧
+    refineEnv maybeStrBool (.andE (.someQ (.var 0)) (.var 1)) true = [some .str, some .bool] ∧
+    refineEnv maybeStrBool (.andE (.var 1) (.someQ (.var 0))) false = maybeStrBool ∧
+    refineEnv maybeStrBool (.orE (.var 1) (.notE (.someQ (.var 0)))) false =
+      [some .str, some .bool] ∧
+    refineEnv maybeStrBool (.orE (.notE (.someQ (.var 0))) (.var 1)) false =
+      [some .str, some .bool] ∧
+    refineEnv maybeStrBool (.orE (.var 1) (.someQ (.var 0))) true = maybeStrBool ∧
+    refineEnv [some (.hmapCons "n" (.union .nil .int64) .hmapNil)]
+      (.someQ (.get (.var 0) (.kw "n") .nil)) true = [some (.hmapCons "n" .int64 .hmapNil)] ∧
+    refineEnv maybeStrBool (.inc (.var 0)) true = maybeStrBool := by decide
+
+#assay refineEnv using refineEnv_examples refineEnv_sound
+#assay refineAtom using refineEnv_examples refineAtom_sound
 
 theorem collectionTy_examples :
     collectionTy .first (.vector .int64) = some (.union .int64 .nil) ∧

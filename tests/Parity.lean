@@ -21,10 +21,13 @@ def main : IO Unit := do
     .assumeInputs [some (.hmapCons "n" .int64 .hmapOpen), none]
       (.at ⟨30, 42⟩ (.inc (.get (.destructMap (.var 0)) (.kw "n") .nil))),
     .assumeCall ⟨50, 60⟩ (.at ⟨52, 58⟩ (.checkArg "f" .int64 .nil)) .int64
-      (.at ⟨61, 68⟩ (.inc (.var 0)))]
+      (.at ⟨61, 68⟩ (.inc (.var 0))),
+    .orE .nil (.int64 1), .andE (.int64 1) .nil,
+    .assumeInputs [some (.union .nil .int64)]
+      (.orE (.notE (.someQ (.var 0))) (.at ⟨70, 80⟩ (.inc (.var 0))))]
   let checked := checkModule exprs
   for (verdict, _) in checked do IO.println (tag verdict)
-  for cursor in [4, 5, 6, 12, 20, 30, 52, 61] do
+  for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70] do
     match hoverAt (checked.flatMap Prod.snd) cursor with
     | some f => IO.println s!"{f.span.start}:{f.span.stop}:{tag f.verdict}:{f.contract}"
     | none => IO.println "not-found"

@@ -224,16 +224,15 @@ theorem run_bare (venv : VEnv) (e : CoreExpr) : run venv e.bare = run venv e := 
   | «at» _ _ ih => exact ih
   | _ => rfl
 
-theorem refineEnv_sound {venv : VEnv} {tenv : TEnv} {test : CoreExpr} {v : Val}
+theorem refineAtom_sound {venv : VEnv} {tenv : TEnv} {test : CoreExpr} {v : Val}
     (hEnv : MatchesEnv venv tenv) (hRun : run venv test = .ok v) :
-    MatchesEnv venv (refineEnv tenv test v.truthy) := by
-  rw [← run_bare venv test] at hRun
-  cases ht : test.bare <;> simp only [refineEnv, ht] <;> try exact hEnv
+    MatchesEnv venv (refineAtom tenv test v.truthy) := by
+  cases test <;> simp only [refineAtom] <;> try exact hEnv
   case var i =>
     cases hv : venv[i]? with
-    | none => simp [ht, run, hv] at hRun
+    | none => simp [run, hv] at hRun
     | some value =>
-      simp [ht, run, hv] at hRun
+      simp [run, hv] at hRun
       subst v
       cases hTruth : value.truthy
       · simp only [Bool.false_eq_true, ite_false]
@@ -244,7 +243,7 @@ theorem refineEnv_sound {venv : VEnv} {tenv : TEnv} {test : CoreExpr} {v : Val}
         apply keepNil_sound hType
         cases value <;> simp_all [Val.truthy, Val.isNil]
   case someQ arg =>
-    simp only [ht, run] at hRun
+    simp only [run] at hRun
     rw [← run_bare venv arg] at hRun
     cases ha : arg.bare <;> try exact hEnv
     case var i =>
@@ -273,6 +272,48 @@ theorem refineEnv_sound {venv : VEnv} {tenv : TEnv} {test : CoreExpr} {v : Val}
               apply constrain_sound hEnv hv
               intro t hType
               exact refineLookup_sound key hType (by simp [Val.truthy])
+
+/-- Occurrence-typing soundness: if `test` evaluates to `v`, every refinement
+`refineEnv` derives for the truthiness of `v` holds of the runtime environment. -/
+theorem refineEnv_sound {venv : VEnv} {tenv : TEnv} {test : CoreExpr} {v : Val}
+    (hEnv : MatchesEnv venv tenv) (hRun : run venv test = .ok v) :
+    MatchesEnv venv (refineEnv tenv test v.truthy) := by
+  induction test generalizing tenv v with
+  | «at» _ e ih => exact ih hEnv hRun
+  | notE arg ih =>
+    cases ha : run venv arg with
+    | error _ => simp [run, ha, Except.bind] at hRun
+    | ok a =>
+      simp [run, ha, Except.bind] at hRun
+      subst v
+      simpa [refineEnv, Val.truthy] using ih hEnv ha
+  | andE left right il ir =>
+    cases ha : run venv left with
+    | error _ => simp [run, ha, Except.bind] at hRun
+    | ok a =>
+      simp only [run, ha, Except.bind] at hRun
+      cases hTruth : v.truthy
+      · simpa [refineEnv] using hEnv
+      · have hl := il hEnv ha
+        cases ht : a.truthy <;> simp only [ht] at hRun hl
+        · injection hRun with eq
+          subst v
+          simp [ht] at hTruth
+        · simpa [refineEnv, hTruth] using ir hl hRun
+  | orE left right il ir =>
+    cases ha : run venv left with
+    | error _ => simp [run, ha, Except.bind] at hRun
+    | ok a =>
+      simp only [run, ha, Except.bind] at hRun
+      cases hTruth : v.truthy
+      · have hl := il hEnv ha
+        cases ht : a.truthy <;> simp only [ht] at hRun hl
+        · simpa [refineEnv, hTruth] using ir hl hRun
+        · injection hRun with eq
+          subst v
+          simp [ht] at hTruth
+      · simpa [refineEnv] using hEnv
+  | _ => exact refineAtom_sound hEnv hRun
 
 theorem refineEnv_sound_true {venv : VEnv} {tenv : TEnv} {test : CoreExpr} {v : Val}
     (hEnv : MatchesEnv venv tenv) (hRun : run venv test = .ok v) (h : v.truthy = true) :
@@ -755,6 +796,42 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
       simp [infer, withType, ha, blocked, result] at hc
     subst ty
     exact safe_bind (ia hEnv ha) (fun _ _ _ => ⟨_, rfl⟩)
+  | notE arg ia =>
+    cases ha : (infer tenv arg).verdict <;>
+      simp [infer, withType, ha, blocked, result] at hc
+    subst ty
+    exact safe_bind (ia hEnv ha) (fun _ _ _ => ⟨_, rfl⟩)
+  | andE left right il ir =>
+    cases hl : (infer tenv left).verdict <;> simp [infer, hl, blocked, result] at hc
+    cases hr : (infer (refineEnv tenv left true) right).verdict <;> simp [hr] at hc
+    subst ty
+    apply safe_bind (il hEnv hl)
+    intro a ha hRun
+    cases hTruth : a.truthy
+    · simp only [Bool.false_eq_true, ite_false, Safe]
+      exact (hasType_join ..).mpr (.inr (keepFalsy_sound ha hTruth))
+    · have h := ir (refineEnv_sound_true hEnv hRun hTruth) hr
+      simp only [ite_true]
+      cases hv : run venv right <;> simp only [hv, Safe] at h ⊢
+      · rename_i f
+        cases f <;> exact h
+      · exact (hasType_join ..).mpr (.inl h)
+  | orE left right il ir =>
+    cases hl : (infer tenv left).verdict <;> simp [infer, hl, blocked, result] at hc
+    cases hr : (infer (refineEnv tenv left false) right).verdict <;> simp [hr] at hc
+    subst ty
+    apply safe_bind (il hEnv hl)
+    intro a ha hRun
+    cases hTruth : a.truthy
+    · have h := ir (refineEnv_sound_false hEnv hRun hTruth) hr
+      simp only [Bool.false_eq_true, ite_false]
+      cases hv : run venv right <;> simp only [hv, Safe] at h ⊢
+      · rename_i f
+        cases f <;> exact h
+      · exact (hasType_join ..).mpr (.inr h)
+    · simp only [ite_true, Safe]
+      refine (hasType_join ..).mpr (.inl (keepNil_sound ha ?_))
+      cases a <;> simp_all [Val.truthy, Val.isNil]
   | inc arg ia =>
     cases ha : (infer tenv arg).verdict <;>
       simp [infer, withType, ha, blocked, result] at hc
@@ -779,10 +856,11 @@ private theorem run_sound (expr : CoreExpr) {tenv : TEnv} {venv : VEnv} {ty : Ty
 
 def FreeIn (i : Nat) : CoreExpr → Prop
   | .var j => i = j
-  | .at _ expr | .someQ expr | .inc expr | .collection _ expr | .numericIdentity _ expr
+  | .at _ expr | .someQ expr | .notE expr | .inc expr | .collection _ expr | .numericIdentity _ expr
   | .destructMap expr | .checkArg _ _ expr | .contractCall expr =>
     FreeIn i expr
-  | .entry _ l r | .seq l r | .vectorCons l r | .numeric _ l r | .conj l r =>
+  | .entry _ l r | .seq l r | .vectorCons l r | .numeric _ l r | .conj l r
+  | .andE l r | .orE l r =>
     FreeIn i l ∨ FreeIn i r
   | .letE _ value body | .assumeCall _ value _ body => FreeIn i value ∨ FreeIn (i + 1) body
   | .ifE a b c | .get a b c | .assoc a b c => FreeIn i a ∨ FreeIn i b ∨ FreeIn i c
@@ -798,18 +876,33 @@ private theorem constrain_slot_congr (f : Ty → Ty) (j : Nat) {i : Nat} {l r : 
     simp [constrain, h]
   · simp [constrain, List.getElem?_modify_ne _ _ hij, h]
 
+private theorem refineAtom_slot_congr (test : CoreExpr) (branch : Bool) {i : Nat}
+    {l r : TEnv} (h : l[i]? = r[i]?) :
+    (refineAtom l test branch)[i]? = (refineAtom r test branch)[i]? := by
+  cases test <;> simp only [refineAtom] <;> try exact h
+  all_goals repeat' split
+  all_goals first | exact h | exact constrain_slot_congr _ _ h
+
 private theorem refine_slot_congr (test : CoreExpr) (branch : Bool) {i : Nat} {l r : TEnv}
     (h : l[i]? = r[i]?) : (refineEnv l test branch)[i]? = (refineEnv r test branch)[i]? := by
-  cases ht : test.bare <;> simp only [refineEnv, ht] <;> try exact h
-  · split <;> exact constrain_slot_congr _ _ h
-  · split <;> try first | exact h | exact constrain_slot_congr _ _ h
-    split <;> (first | exact h | exact constrain_slot_congr _ _ h)
+  induction test generalizing l r branch with
+  | «at» _ e ih => exact ih branch h
+  | notE arg ih => exact ih (!branch) h
+  | andE left right il ir =>
+    cases branch
+    · exact h
+    · exact ir true (il true h)
+  | orE left right il ir =>
+    cases branch
+    · exact ir false (il false h)
+    · exact h
+  | _ => exact refineAtom_slot_congr _ branch h
 
 private theorem infer_congr (expr : CoreExpr) {l r : TEnv}
     (h : ∀ i, FreeIn i expr → l[i]? = r[i]?) : infer l expr = infer r expr := by
   induction expr generalizing l r with
   | «at» span expr ih => simp [infer, ih h]
-  | inc arg ih | someQ arg ih | collection _ arg ih | numericIdentity _ arg ih
+  | inc arg ih | someQ arg ih | notE arg ih | collection _ arg ih | numericIdentity _ arg ih
   | destructMap arg ih | checkArg _ _ arg ih | contractCall arg ih =>
     simp [infer, ih h]
   | var i => simp [infer, h i rfl]
@@ -819,6 +912,12 @@ private theorem infer_congr (expr : CoreExpr) {l r : TEnv}
   | get a b c ia ib ic | assoc a b c ia ib ic =>
     simp [infer, ia (fun i hi => h i (.inl hi)), ib (fun i hi => h i (.inr (.inl hi))),
       ic (fun i hi => h i (.inr (.inr hi)))]
+  | andE left right il ir =>
+    have hr := ir (fun i hi => refine_slot_congr left true (h i (.inr hi)))
+    simp [infer, il (fun i hi => h i (.inl hi)), hr]
+  | orE left right il ir =>
+    have hr := ir (fun i hi => refine_slot_congr left false (h i (.inr hi)))
+    simp [infer, il (fun i hi => h i (.inl hi)), hr]
   | ifE test yes no it iy ino =>
     have hy := iy (fun i hi => refine_slot_congr test true (h i (.inr (.inl hi))))
     have hn := ino (fun i hi => refine_slot_congr test false (h i (.inr (.inr hi))))

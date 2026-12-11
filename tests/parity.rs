@@ -153,11 +153,41 @@ fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
                 }),
             )),
         },
+        E::OrE {
+            left: Box::new(E::Nil),
+            right: Box::new(E::Int64 { value: 1 }),
+        },
+        E::AndE {
+            left: Box::new(E::Int64 { value: 1 }),
+            right: Box::new(E::Nil),
+        },
+        E::AssumeInputs {
+            inputs: vec![Some(T::Union {
+                left: Box::new(T::Nil),
+                right: Box::new(T::Int64),
+            })],
+            body: Box::new(E::OrE {
+                left: Box::new(E::NotE {
+                    arg: Box::new(E::SomeQ {
+                        arg: Box::new(E::Var {
+                            index: 0usize.into(),
+                        }),
+                    }),
+                }),
+                right: Box::new(at(
+                    70,
+                    80,
+                    inc(E::Var {
+                        index: 0usize.into(),
+                    }),
+                )),
+            }),
+        },
     ]);
     let (verdicts, findings): (Vec<_>, Vec<_>) = checked.into_iter().unzip();
     let mut lines: Vec<_> = verdicts.into_iter().map(tag).collect();
     let findings: Vec<_> = findings.into_iter().flatten().collect();
-    for cursor in [4, 5, 6, 12, 20, 30, 52, 61] {
+    for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70] {
         lines.push(match hover_at(findings.clone(), cursor) {
             Some(f) => format!(
                 "{}:{}:{}:{}",
