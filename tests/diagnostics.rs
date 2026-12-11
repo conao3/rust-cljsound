@@ -661,3 +661,113 @@ fn shared_map_source(body: &str) -> String {
     write!(source, "] {body})").unwrap();
     source
 }
+
+fn nil_narrowing_source(params: &str, body: &str) -> String {
+    let schema = if params.contains('b') {
+        "[:cat [:maybe :string] :boolean]"
+    } else {
+        "[:cat [:maybe :string]]"
+    };
+    format!(
+        "(defn f {{:malli/schema [:=> [:cat :string] :boolean]}} [s] (= s \"a\"))\n\
+         (defn g {{:malli/schema [:=> {schema} :boolean]}} [{params}] {body})"
+    )
+}
+
+#[test]
+fn nil_tests_narrow_locals_in_branches_and_logical_operands() {
+    for (params, body) in [
+        ("x", "(if (some? x) (f x) false)"),
+        ("x", "(when x (f x))"),
+        ("x", "(and (some? x) (f x))"),
+        ("x", "(and x (f x))"),
+        ("x", "(if (nil? x) false (f x))"),
+        ("x", "(if (not (nil? x)) (f x) false)"),
+        ("x", "(if (not (some? x)) false (f x))"),
+        ("x", "(if-not (nil? x) (f x) false)"),
+        ("x", "(when-not (nil? x) (f x))"),
+        ("x", "(when (not (nil? x)) (f x))"),
+        ("x", "(cond (nil? x) false :else (f x))"),
+        ("x", "(cond (nil? x) false (f x) true :else (f x))"),
+        ("x", "(or (nil? x) (f x))"),
+        ("x", "(and (some? x) (not (nil? x)) (f x))"),
+        ("x b", "(if (or b (nil? x)) false (f x))"),
+        ("x b", "(if (or (nil? x) b) false (f x))"),
+        ("x b", "(if (and b (some? x)) (f x) false)"),
+        ("x b", "(if (and (some? x) b) (f x) false)"),
+        ("x b", "(and b (some? x) (f x))"),
+        ("x b", "(or b (nil? x) (f x))"),
+    ] {
+        let source = nil_narrowing_source(params, body);
+        let doc = Document::check(source.clone(), 1).unwrap();
+        for mode in [Mode::Parallel, Mode::Standalone] {
+            assert!(
+                doc.diagnostics(mode).is_empty(),
+                "{body}: {:?}",
+                doc.diagnostics(mode)
+            );
+        }
+    }
+}
+
+#[test]
+fn nil_tests_do_not_narrow_the_opposite_outcome() {
+    for (params, body, code) in [
+        ("x", "(if (some? x) false (f x))", "definite-type-error"),
+        ("x", "(or x (f x))", "definite-type-error"),
+        ("x", "(and (nil? x) (f x))", "definite-type-error"),
+        ("x", "(if (nil? x) (f x) false)", "definite-type-error"),
+        ("x", "(when-not (some? x) (f x))", "definite-type-error"),
+        ("x", "(when (nil? x) (f x))", "definite-type-error"),
+        (
+            "x",
+            "(cond (some? x) false :else (f x))",
+            "definite-type-error",
+        ),
+        ("x", "(if-not (nil? x) false (f x))", "definite-type-error"),
+        (
+            "x",
+            "(if (not (nil? x)) false (f x))",
+            "definite-type-error",
+        ),
+        (
+            "x b",
+            "(if (and b (some? x)) false (f x))",
+            "possible-type-error",
+        ),
+        (
+            "x b",
+            "(if (or b (some? x)) (f x) false)",
+            "possible-type-error",
+        ),
+        ("x b", "(and (or b (some? x)) (f x))", "possible-type-error"),
+        ("x b", "(or b (f x))", "possible-type-error"),
+    ] {
+        let source = nil_narrowing_source(params, body);
+        let doc = Document::check(source.clone(), 1).unwrap();
+        for mode in [Mode::Parallel, Mode::Standalone] {
+            let diagnostics = doc.diagnostics(mode);
+            assert_eq!(diagnostics.len(), 1, "{body}: {diagnostics:?}");
+            assert_eq!(diagnostics[0].code, code, "{body}");
+        }
+    }
+}
+
+#[test]
+fn logical_forms_keep_operand_value_types() {
+    for (source, count) in [
+        ("(defn p [m] (inc (or (:port m) 8080)))", 0),
+        ("(let [m {:port nil}] (inc (or (:port m) 8080)))", 0),
+        ("(let [x nil] (inc (and x 1)))", 1),
+        ("(let [x 1] (inc (not x)))", 1),
+        ("(let [x 1] (inc (nil? x)))", 1),
+    ] {
+        let doc = Document::check(source.into(), 1).unwrap();
+        assert_eq!(
+            doc.diagnostics(Mode::Parallel).len(),
+            count,
+            "{source}: {:?}",
+            doc.diagnostics(Mode::Parallel)
+        );
+    }
+}

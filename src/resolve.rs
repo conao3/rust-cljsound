@@ -35,6 +35,8 @@ const CORE: &[&str] = &[
     "inc",
     "get",
     "some?",
+    "nil?",
+    "not",
     "defn",
     "defn-",
     "first",
@@ -839,6 +841,18 @@ impl<'a, 'w> Resolver<'a, 'w> {
                     arg: Box::new(exprs[0].clone()),
                 })
             }
+            ("nil?", _, 1) => {
+                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::NotE {
+                    arg: Box::new(Expr::SomeQ {
+                        arg: Box::new(exprs[0].clone()),
+                    }),
+                })
+            }
+            ("not", _, 1) => {
+                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::NotE {
+                    arg: Box::new(exprs[0].clone()),
+                })
+            }
             ("first" | "rest" | "next" | "count", _, 1) => {
                 let col_op = match op {
                     "first" => CollectionOp::First,
@@ -858,7 +872,11 @@ impl<'a, 'w> Resolver<'a, 'w> {
                     fallback: Box::new(exprs.get(2).cloned().unwrap_or(Expr::Nil)),
                 })
             }
-            ("inc" | "some?" | "get" | "first" | "rest" | "next" | "count", _, n) => arity(op, n),
+            (
+                "inc" | "some?" | "nil?" | "not" | "get" | "first" | "rest" | "next" | "count",
+                _,
+                n,
+            ) => arity(op, n),
             ("+" | "-" | "*" | "<" | "<=" | ">" | ">=" | "==", _, _) => {
                 self.numeric(op, span(n), span(head), arg_nodes, env, depth)
             }
@@ -1705,24 +1723,12 @@ impl<'a, 'w> Resolver<'a, 'w> {
             }
             [only] => self.lower(*only, env, depth),
             [head, rest @ ..] => {
-                let first = self.lower(*head, env, depth);
-                env.push("");
-                let tail = self.logical(is_and, rest, env, depth);
-                env.pop();
-                let var0 = Expr::Var {
-                    index: 0usize.into(),
-                };
-                let (yes, no) = if is_and { (tail, var0) } else { (var0, tail) };
-                Expr::LetE {
-                    binder: synthetic_span(),
-                    value: Box::new(first),
-                    body: Box::new(Expr::IfE {
-                        test: Box::new(Expr::Var {
-                            index: 0usize.into(),
-                        }),
-                        yes: Box::new(yes),
-                        no: Box::new(no),
-                    }),
+                let left = Box::new(self.lower(*head, env, depth));
+                let right = Box::new(self.logical(is_and, rest, env, depth));
+                if is_and {
+                    Expr::AndE { left, right }
+                } else {
+                    Expr::OrE { left, right }
                 }
             }
         }
