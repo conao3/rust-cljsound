@@ -990,6 +990,259 @@ theorem checkContractBody_sound (body : CoreExpr) {inputs : TEnv} {args : VEnv} 
     ∀ fuel, body.cost ≤ fuel → Safe (eval fuel args body) ty :=
   checkExpr_sound body hArgs hc
 
+private theorem lookup_cons_ne {k k' : String} {x : β} {l : List (String × β)} (h : k' ≠ k) :
+    ((k, x) :: l).lookup k' = l.lookup k' := by
+  have hb : (k' == k) = false := by simp [h]
+  simp [List.lookup, hb]
+
+private theorem lookup_isSome_of_mem {k : String} {x : β} :
+    ∀ {l : List (String × β)}, (k, x) ∈ l → (l.lookup k).isSome
+  | (k', y) :: l, h => by
+    by_cases hk : k = k'
+    · subst hk; simp [List.lookup]
+    · rw [lookup_cons_ne hk]
+      simp only [List.mem_cons, Prod.mk.injEq, hk, false_and, false_or] at h
+      exact lookup_isSome_of_mem h
+
+private theorem mem_of_lookup {k : String} {x : β} :
+    ∀ {l : List (String × β)}, l.lookup k = some x → (k, x) ∈ l
+  | (k', y) :: l, h => by
+    by_cases hk : k = k'
+    · subst hk; simp [List.lookup] at h; simp [h]
+    · rw [lookup_cons_ne hk] at h
+      exact List.mem_cons_of_mem _ (mem_of_lookup h)
+
+theorem mapFields_sound {t : Ty} {fields : List (String × Ty)} {isOpen : Bool} {v : Val}
+    (h : mapFields t = some (fields, isOpen)) (hv : HasType v t) :
+    ∃ entries, v = .hmap entries ∧
+      (∀ k ty, (k, ty) ∈ fields → ∃ x, entries.lookup k = some x ∧ HasType x ty) ∧
+      (isOpen = false → ∀ k x, entries.lookup k = some x → (fields.lookup k).isSome) := by
+  induction t generalizing fields isOpen v with
+  | hmapNil =>
+    simp only [mapFields, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    refine ⟨[], hv, by simp, by simp [List.lookup]⟩
+  | hmapOpen =>
+    simp only [mapFields, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    obtain ⟨entries, rfl⟩ := hv
+    exact ⟨entries, rfl, by simp, by simp⟩
+  | hmapCons key field rest _ ir =>
+    simp only [mapFields] at h
+    cases hr : mapFields rest with
+    | none => simp [hr] at h
+    | some p =>
+      obtain ⟨fs, o⟩ := p
+      simp only [hr] at h
+      cases hk : (fs.lookup key).isSome <;> simp only [hk] at h
+      · simp only [Bool.false_eq_true, ite_false, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        obtain ⟨value, entries, rfl, hValue, hRest⟩ := hv
+        obtain ⟨es, hes, hmem, hclosed⟩ := ir hr hRest
+        cases hes
+        refine ⟨(key, value) :: entries, rfl, ?_, ?_⟩
+        · intro k ty hm
+          rcases List.mem_cons.mp hm with he | htail
+          · cases he
+            exact ⟨value, by simp [List.lookup], hValue⟩
+          · have hne : k ≠ key := fun heq => by
+              subst heq
+              rw [lookup_isSome_of_mem htail] at hk
+              contradiction
+            rw [lookup_cons_ne hne]
+            exact hmem k ty htail
+        · intro hOpen k x hx
+          by_cases hne : k = key
+          · subst hne; simp [List.lookup]
+          · rw [lookup_cons_ne hne] at hx ⊢
+            exact hclosed hOpen k x hx
+      · simp at h
+  | _ => simp [mapFields] at h
+
+private theorem fieldCoverage_none {sub : Ty → Ty → Coverage} {af : List (String × Ty)}
+    {aOpen : Bool} :
+    ∀ (ef : List (String × Ty)) (acc : Coverage),
+      ef.foldl (fieldCoverage sub af aOpen) acc = .none →
+      acc = .none ∨ ∃ k ety, (k, ety) ∈ ef ∧
+        ((∃ aty, af.lookup k = some aty ∧ sub aty ety = .none) ∨
+          (af.lookup k = none ∧ aOpen = false))
+  | [], acc, h => .inl h
+  | (k, ety) :: ef, acc, h => by
+    rcases fieldCoverage_none ef _ h with h | ⟨k', e', hm, hw⟩
+    · cases acc
+      all_goals
+        first
+        | exact .inl rfl
+        | (simp only [fieldCoverage] at h
+           cases hl : af.lookup k with
+           | none =>
+             cases aOpen <;> simp [hl] at h
+             exact .inr ⟨k, ety, by simp, .inr ⟨hl, rfl⟩⟩
+           | some aty =>
+             simp only [hl] at h
+             cases hs : sub aty ety <;> simp [hs] at h
+             exact .inr ⟨k, ety, by simp, .inl ⟨aty, hl, hs⟩⟩)
+    · exact .inr ⟨k', e', List.mem_cons_of_mem _ hm, hw⟩
+
+theorem mapCoverage_sound {sub : Ty → Ty → Coverage}
+    (hsub : ∀ {a e : Ty} {x : Val}, HasType x a → sub a e = .none → ¬ HasType x e)
+    {a e : Ty} {v : Val} (ha : HasType v a) (he : HasType v e)
+    (hA : mapHeaded a = true) (hE : mapHeaded e = true) :
+    mapCoverage sub a e ≠ .none := by
+  unfold mapCoverage
+  cases hfa : mapFields a with
+  | none => simp [hA, hE]
+  | some pa =>
+    cases hfe : mapFields e with
+    | none => simp [hA, hE]
+    | some pe =>
+      obtain ⟨af, aOpen⟩ := pa
+      obtain ⟨ef, eOpen⟩ := pe
+      obtain ⟨es, rfl, amem, aclosed⟩ := mapFields_sound hfa ha
+      obtain ⟨es', hes, emem, eclosed⟩ := mapFields_sound hfe he
+      cases hes
+      simp only
+      split
+      · rename_i hreq
+        exfalso
+        rcases fieldCoverage_none ef _ hreq with h | ⟨k, ety, hm, hw⟩
+        · cases h
+        · obtain ⟨x, hx, hxe⟩ := emem k ety hm
+          rcases hw with ⟨aty, hl, hs⟩ | ⟨hl, rfl⟩
+          · obtain ⟨y, hy, hya⟩ := amem k aty (mem_of_lookup hl)
+            rw [hx, Option.some.injEq] at hy
+            subst y
+            exact hsub hya hs hxe
+          · have := aclosed rfl k x hx
+            rw [hl] at this
+            contradiction
+      · rename_i reqCheck hreq
+        split
+        · exact hreq
+        · split
+          · rename_i hextra
+            obtain ⟨⟨k, aty⟩, hm, hk⟩ := List.any_eq_true.mp hextra
+            obtain ⟨x, hx, _⟩ := amem k aty hm
+            have hs := eclosed (by simpa using ‹¬eOpen = true›) k x hx
+            simp only [Option.isNone_iff_eq_none] at hk
+            simp [hk] at hs
+          · split
+            · simp
+            · exact hreq
+
+private theorem fieldCoverage_ne_empty {sub : Ty → Ty → Coverage} {af : List (String × Ty)}
+    {aOpen : Bool} : ∀ (ef : List (String × Ty)) (acc : Coverage), acc ≠ .empty →
+      ef.foldl (fieldCoverage sub af aOpen) acc ≠ .empty
+  | [], _, h => h
+  | (k, ety) :: ef, acc, h => by
+    apply fieldCoverage_ne_empty ef
+    simp only [fieldCoverage]
+    split
+    · simp
+    · split
+      · split <;> simp_all
+      · split <;> simp
+
+theorem mapCoverage_ne_empty (sub : Ty → Ty → Coverage) (a e : Ty) :
+    mapCoverage sub a e ≠ .empty := by
+  unfold mapCoverage
+  split
+  · rename_i af aOpen ef eOpen _ _
+    have h := fieldCoverage_ne_empty (sub := sub) (af := af) (aOpen := aOpen) ef .all (by simp)
+    generalize List.foldl (fieldCoverage sub af aOpen) Coverage.all ef = r at h ⊢
+    cases r <;> simp only <;> repeat' split
+    all_goals simp_all
+  · split <;> simp
+
+private theorem combine_cases {a b : Coverage} :
+    (a.combine b = .empty → a = .empty) ∧
+      (a.combine b = .none → (a = .none ∨ a = .empty)) := by
+  cases a <;> cases b <;> simp [Coverage.combine]
+
+private theorem combine_comm (a b : Coverage) : a.combine b = b.combine a := by
+  cases a <;> cases b <;> rfl
+
+private theorem orElse_cases {a b : Coverage} (h : a.orElse b = .none) :
+    (a = .none ∨ a = .empty) ∧ (b = .none ∨ b = .empty) := by
+  cases a <;> cases b <;> simp_all [Coverage.orElse]
+
+private theorem orElse_ne_empty {a b : Coverage} (h : a ≠ .empty) : a.orElse b ≠ .empty := by
+  cases a <;> cases b <;> simp_all [Coverage.orElse]
+
+theorem subtyCoverageFuel_sound (fuel : Nat) {a e : Ty} {v : Val} (hv : HasType v a) :
+    subtyCoverageFuel fuel a e ≠ .empty ∧
+      (subtyCoverageFuel fuel a e = .none → ¬ HasType v e) := by
+  induction fuel generalizing a e v with
+  | zero => simp [subtyCoverageFuel]
+  | succ fuel ih =>
+    by_cases hen : e = .never
+    · subst hen
+      cases a with
+      | never => exact hv.elim
+      | _ => simp [subtyCoverageFuel, HasType]
+    cases a with
+    | never => exact hv.elim
+    | union l r =>
+      rw [subtyCoverageFuel.eq_4 _ _ _ _ hen]
+      rcases hv with hv | hv
+      · obtain ⟨hne, hn⟩ := @ih l e v hv
+        have := (combine_cases (a := subtyCoverageFuel fuel l e) (b := subtyCoverageFuel fuel r e))
+        refine ⟨fun h => hne (this.1 h), fun h => hn ?_⟩
+        rcases this.2 h with h | h
+        · exact h
+        · exact absurd h hne
+      · obtain ⟨hne, hn⟩ := @ih r e v hv
+        rw [combine_comm]
+        have := (combine_cases (a := subtyCoverageFuel fuel r e) (b := subtyCoverageFuel fuel l e))
+        refine ⟨fun h => hne (this.1 h), fun h => hn ?_⟩
+        rcases this.2 h with h | h
+        · exact h
+        · exact absurd h hne
+    | _ =>
+      cases e
+      case never => exact absurd rfl hen
+      case union l r =>
+        rw [subtyCoverageFuel.eq_5 _ _ _ _ (by simp) (by simp)]
+        obtain ⟨hl, hln⟩ := @ih _ l v hv
+        obtain ⟨_, hrn⟩ := @ih _ r v hv
+        refine ⟨orElse_ne_empty hl, fun h => ?_⟩
+        obtain ⟨h1, h2⟩ := orElse_cases h
+        simp only [HasType, not_or]
+        exact ⟨hln (h1.resolve_right hl), hrn (h2.resolve_right ‹_›)⟩
+      all_goals
+        simp only [subtyCoverageFuel]
+      all_goals
+        first
+        | (refine ⟨mapCoverage_ne_empty _ _ _, fun h he => mapCoverage_sound
+            (fun hx hs => (ih hx).2 hs) hv he rfl rfl h⟩)
+        | (refine ⟨mapCoverage_ne_empty _ _ _, fun _ he => ?_⟩
+           clear ih
+           cases v <;> simp only [HasType] at hv he <;> simp_all)
+        | (split
+           · simp
+           · rename_i hne
+             simp only [HasType] at hv ⊢
+             subst hv
+             simp_all)
+        | (split <;> simp)
+        | simp
+
+theorem subtyCoverage_none_sound {a e : Ty} {v : Val} (hv : HasType v a)
+    (h : subtyCoverage a e = .none) : ¬ HasType v e :=
+  (subtyCoverageFuel_sound 64 hv).2 h
+
+private theorem checkArgError_sound {tenv : TEnv} {venv : VEnv} {callee : String}
+    {expected : Ty} {arg : CoreExpr} {v : Val} {code : String} {e a : Option Ty}
+    (hEnv : MatchesEnv venv tenv) (hArg : run venv arg = .ok v)
+    (hc : (infer tenv (.checkArg callee expected arg)).verdict = .definiteTypeError code e a) :
+    ¬ HasType v expected := by
+  cases ha : (infer tenv arg).verdict <;> simp [infer, withType, ha, blocked, result] at hc
+  rename_i t
+  cases hs : subtyCoverage t expected <;> simp [hs] at hc
+  have hv := run_sound arg hEnv ha
+  rw [hArg, Safe] at hv
+  exact subtyCoverage_none_sound hv hs
+
 private theorem incTypeError_sound {tenv : TEnv} {venv : VEnv} {arg : CoreExpr} {v : Val}
     {expected actual : Option Ty}
     (hEnv : MatchesEnv venv tenv) (hArg : run venv arg = .ok v)
@@ -1007,9 +1260,18 @@ private theorem incTypeError_sound {tenv : TEnv} {venv : VEnv} {arg : CoreExpr} 
   cases v <;> try rfl
   case int64 n => exact (coverage_none hCov n hv).elim
 
+/-- What a definite type error at `call` asserts once the call's operands have
+evaluated: a primitive operation fails with a modeled type error, and an argument
+checked against a Malli parameter contract lies outside the declared type. -/
+def DefiniteFailure (fuel : Nat) (venv : VEnv) (call : CoreExpr) : Prop :=
+  (∃ operation, eval fuel venv call = .error (.typeError operation)) ∨
+  ∃ callee expected arg v, call.bare = .checkArg callee expected arg ∧
+    run venv arg = .ok v ∧ ¬ HasType v expected
+
 /-- A type error in a primitive call requires its operands to evaluate first. -/
 inductive CallReady (venv : VEnv) : CoreExpr → Prop
   | spanned : CallReady venv call → CallReady venv (.at span call)
+  | checkArg : run venv arg = .ok value → CallReady venv (.checkArg callee expected arg)
   | inc : run venv arg = .ok value → CallReady venv (.inc arg)
   | numeric : run venv left = .ok a → run venv right = .ok b →
       CallReady venv (.numeric op left right)
@@ -1020,13 +1282,15 @@ private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : 
     {code : String} {expected actual : Option Ty}
     (hEnv : MatchesEnv venv tenv) (hCall : CallReady venv call)
     (hc : (infer tenv call).verdict = .definiteTypeError code expected actual)
-    (fuel : Nat) (hf : call.cost ≤ fuel) :
-    ∃ operation, eval fuel venv call = .error (.typeError operation) := by
+    (fuel : Nat) (hf : call.cost ≤ fuel) : DefiniteFailure fuel venv call := by
   induction hCall with
   | @spanned call span hCall ih =>
     have hSub : call.cost ≤ fuel := by simp [CoreExpr.cost] at hf; omega
-    obtain ⟨op, hop⟩ := ih (by simpa only [infer, child] using hc) hSub
-    exact ⟨op, by simpa only [eval, ite_eq_left hf, ite_eq_left hSub, run] using hop⟩
+    rcases ih (by simpa only [infer, child] using hc) hSub with ⟨op, hop⟩ | ⟨c, e, arg, v, hb, hr, hn⟩
+    · exact .inl ⟨op, by simpa only [eval, ite_eq_left hf, ite_eq_left hSub, run] using hop⟩
+    · exact .inr ⟨c, e, arg, v, by simpa only [CoreExpr.bare] using hb, hr, hn⟩
+  | @checkArg arg value callee expected hArg =>
+    exact .inr ⟨callee, expected, arg, value, rfl, hArg, checkArgError_sound hEnv hArg hc⟩
   | @inc arg value hArg =>
     have hCode : code = "inc" := by
       cases ha : (infer tenv arg).verdict <;>
@@ -1035,7 +1299,7 @@ private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : 
       cases hi : intCoverage a <;> simp [hi] at hc
       exact hc.1.symm
     subst code
-    exact ⟨"inc", incTypeError_sound hEnv hArg hc fuel hf⟩
+    exact .inl ⟨"inc", incTypeError_sound hEnv hArg hc fuel hf⟩
   | @numeric left a right b op hLeft hRight =>
     cases hl : (infer tenv left).verdict <;> simp [infer, withType, hl, blocked, result] at hc
     cases hr : (infer tenv right).verdict <;> simp [hr] at hc
@@ -1043,7 +1307,7 @@ private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : 
     have hvb := run_sound right hEnv hr
     rw [hLeft, Safe] at hva
     rw [hRight, Safe] at hvb
-    exact ⟨op.name, by simpa [eval, hf, run, hLeft, hRight, Except.bind] using
+    exact .inl ⟨op.name, by simpa [eval, hf, run, hLeft, hRight, Except.bind] using
       numericResult_definite hva hvb hc⟩
   | @numericIdentity arg value multiply hArg =>
     cases ha : (infer tenv arg).verdict <;> simp [infer, withType, ha, blocked, result] at hc
@@ -1052,19 +1316,436 @@ private theorem definiteTypeError_sound_raw {tenv : TEnv} {venv : VEnv} {call : 
     have hv := run_sound arg hEnv ha
     rw [hArg, Safe] at hv
     have h := (numericIdentity_classify hv).2.2 ht
-    exact ⟨(if multiply then "*" else "+"),
+    exact .inl ⟨(if multiply then "*" else "+"),
       by simp [eval, hf, run, hArg, Except.bind, numericIdentityValue, h]⟩
-  | @wrongArity op count => exact ⟨op, by simp [eval, hf, run]⟩
+  | @wrongArity op count => exact .inl ⟨op, by simp [eval, hf, run]⟩
 
 theorem definiteTypeError_sound {tenv : TEnv} {venv : VEnv} {call : CoreExpr}
     {code : String} {expected actual : Option Ty}
     (hEnv : MatchesFreeEnv venv tenv call) (hCall : CallReady venv call)
     (hc : checkExpr tenv call = .definiteTypeError code expected actual)
-    (fuel : Nat) (hf : call.cost ≤ fuel) :
-    ∃ operation, eval fuel venv call = .error (.typeError operation) := by
+    (fuel : Nat) (hf : call.cost ≤ fuel) : DefiniteFailure fuel venv call := by
   obtain ⟨restricted, hr, heq⟩ := restrict_env hEnv
   rw [checkExpr, ← infer_congr call heq] at hc
   obtain ⟨_, _, hRaw⟩ := limitVerdict_definite hc
   exact definiteTypeError_sound_raw hr hCall hRaw fuel hf
+
+/-! ### Definite errors at nested sites
+
+A diagnostic is reported at a subexpression, which the checker checks under the
+type environment of its position: a refinement of the enclosing environment
+inside `if` branches and the right operands of `and` and `or`, and an extended
+environment inside `let` bodies. -/
+
+/-- The slot `infer` binds for a `let` body. -/
+def letSlot (tenv : TEnv) (value : CoreExpr) : Option Ty :=
+  match (infer tenv value).verdict with
+  | .accepted t => some t
+  | _ => none
+
+/-- `Operand expr c`: `c` is an immediate subexpression of `expr` that is checked, and evaluated
+when reached, in the environments of `expr`. -/
+inductive Operand : CoreExpr → CoreExpr → Prop
+  | spanned : Operand (.at span e) e
+  | checkArg : Operand (.checkArg callee expected arg) arg
+  | contractCall : Operand (.contractCall args) args
+  | assumeArgs : Operand (.assumeCall span args ret body) args
+  | destructMap : Operand (.destructMap arg) arg
+  | entryValue : Operand (.entry key value rest) value
+  | entryRest : Operand (.entry key value rest) rest
+  | vectorValue : Operand (.vectorCons value rest) value
+  | vectorRest : Operand (.vectorCons value rest) rest
+  | collection : Operand (.collection op arg) arg
+  | numericLeft : Operand (.numeric op left right) left
+  | numericRight : Operand (.numeric op left right) right
+  | numericIdentity : Operand (.numericIdentity multiply arg) arg
+  | conjColl : Operand (.conj coll item) coll
+  | conjItem : Operand (.conj coll item) item
+  | assocMap : Operand (.assoc map key value) map
+  | assocKey : Operand (.assoc map key value) key
+  | assocValue : Operand (.assoc map key value) value
+  | letValue : Operand (.letE binder value body) value
+  | seqFirst : Operand (.seq first rest) first
+  | seqRest : Operand (.seq first rest) rest
+  | ifTest : Operand (.ifE test yes no) test
+  | someQ : Operand (.someQ arg) arg
+  | notE : Operand (.notE arg) arg
+  | andLeft : Operand (.andE left right) left
+  | orLeft : Operand (.orE left right) left
+  | inc : Operand (.inc arg) arg
+  | getMap : Operand (.get map key fallback) map
+  | getKey : Operand (.get map key fallback) key
+  | getFallback : Operand (.get map key fallback) fallback
+
+/-- `Site tenv expr tenv' sub`: the checker checks the subexpression `sub` of `expr`
+under `tenv'` when it checks `expr` under `tenv`. -/
+inductive Site : TEnv → CoreExpr → TEnv → CoreExpr → Prop
+  | refl : Site tenv expr tenv expr
+  | operand : Operand expr c → Site tenv c tenv' sub → Site tenv expr tenv' sub
+  | ifYes : Site (refineEnv tenv test true) yes tenv' sub → Site tenv (.ifE test yes no) tenv' sub
+  | ifNo : Site (refineEnv tenv test false) no tenv' sub → Site tenv (.ifE test yes no) tenv' sub
+  | andRight : Site (refineEnv tenv left true) right tenv' sub →
+      Site tenv (.andE left right) tenv' sub
+  | orRight : Site (refineEnv tenv left false) right tenv' sub →
+      Site tenv (.orE left right) tenv' sub
+  | letBody : Site (letSlot tenv value :: tenv) body tenv' sub →
+      Site tenv (.letE binder value body) tenv' sub
+  | assumeBody : Site (some ret :: tenv) body tenv' sub →
+      Site tenv (.assumeCall span args ret body) tenv' sub
+  | inputs : Site inputs body tenv' sub → Site tenv (.assumeInputs inputs body) tenv' sub
+
+/-- `Reach venv tenv expr venv' tenv' sub`: evaluating `expr` in `venv` evaluates
+the site `sub` in `venv'`, and the checker checks `sub` under `tenv'`. An `if`
+branch is entered for the test outcome that selects it, the right operand of `and`
+after a truthy left operand, the right operand of `or` after a falsy left operand,
+and a `let` body with the bound value. The reference evaluator does not run Malli
+contract positions; they are entered under the contract's assumptions (the call
+returns a value of the declared type, the arguments match the declared inputs). -/
+inductive Reach : VEnv → TEnv → CoreExpr → VEnv → TEnv → CoreExpr → Prop
+  | refl : Reach venv tenv expr venv tenv expr
+  | operand : Operand expr c → Reach venv tenv c venv' tenv' sub →
+      Reach venv tenv expr venv' tenv' sub
+  | ifYes : run venv test = .ok v → v.truthy = true →
+      Reach venv (refineEnv tenv test true) yes venv' tenv' sub →
+      Reach venv tenv (.ifE test yes no) venv' tenv' sub
+  | ifNo : run venv test = .ok v → v.truthy = false →
+      Reach venv (refineEnv tenv test false) no venv' tenv' sub →
+      Reach venv tenv (.ifE test yes no) venv' tenv' sub
+  | andRight : run venv left = .ok v → v.truthy = true →
+      Reach venv (refineEnv tenv left true) right venv' tenv' sub →
+      Reach venv tenv (.andE left right) venv' tenv' sub
+  | orRight : run venv left = .ok v → v.truthy = false →
+      Reach venv (refineEnv tenv left false) right venv' tenv' sub →
+      Reach venv tenv (.orE left right) venv' tenv' sub
+  | letBody : run venv value = .ok v →
+      Reach (v :: venv) (letSlot tenv value :: tenv) body venv' tenv' sub →
+      Reach venv tenv (.letE binder value body) venv' tenv' sub
+  | assumeBody : HasType r ret →
+      Reach (r :: venv) (some ret :: tenv) body venv' tenv' sub →
+      Reach venv tenv (.assumeCall span args ret body) venv' tenv' sub
+  | inputs : MatchesEnv args inputs → Reach args inputs body venv' tenv' sub →
+      Reach venv tenv (.assumeInputs inputs body) venv' tenv' sub
+
+theorem Reach.site {venv venv' : VEnv} {tenv tenv' : TEnv} {expr sub : CoreExpr}
+    (h : Reach venv tenv expr venv' tenv' sub) : Site tenv expr tenv' sub := by
+  induction h with
+  | refl => exact .refl
+  | operand ho _ ih => exact .operand ho ih
+  | ifYes _ _ _ ih => exact .ifYes ih
+  | ifNo _ _ _ ih => exact .ifNo ih
+  | andRight _ _ _ ih => exact .andRight ih
+  | orRight _ _ _ ih => exact .orRight ih
+  | letBody _ _ ih => exact .letBody ih
+  | assumeBody _ _ ih => exact .assumeBody ih
+  | inputs _ _ ih => exact .inputs ih
+
+theorem MatchesEnv.consNone {venv : VEnv} {tenv : TEnv} (hEnv : MatchesEnv venv tenv)
+    (v : Val) : MatchesEnv (v :: venv) (none :: tenv) := by
+  intro i t hi
+  cases i with
+  | zero => simp at hi
+  | succ i => exact hEnv i t hi
+
+theorem letSlot_matches {venv : VEnv} {tenv : TEnv} {value : CoreExpr} {v : Val}
+    (hEnv : MatchesEnv venv tenv) (hRun : run venv value = .ok v) :
+    MatchesEnv (v :: venv) (letSlot tenv value :: tenv) := by
+  cases hv : (infer tenv value).verdict with
+  | accepted t =>
+    have hs := run_sound value hEnv hv
+    rw [hRun, Safe] at hs
+    simpa only [letSlot, hv] using hEnv.cons hs
+  | _ => simpa only [letSlot, hv] using hEnv.consNone v
+
+/-- Every reached site is evaluated in a runtime environment that satisfies the
+type environment it is checked under. -/
+theorem Reach.matches {venv venv' : VEnv} {tenv tenv' : TEnv} {expr sub : CoreExpr}
+    (h : Reach venv tenv expr venv' tenv' sub) (hEnv : MatchesEnv venv tenv) :
+    MatchesEnv venv' tenv' := by
+  induction h with
+  | refl => exact hEnv
+  | operand _ _ ih => exact ih hEnv
+  | ifYes hRun hTruth _ ih => exact ih (refineEnv_sound_true hEnv hRun hTruth)
+  | ifNo hRun hTruth _ ih => exact ih (refineEnv_sound_false hEnv hRun hTruth)
+  | andRight hRun hTruth _ ih => exact ih (refineEnv_sound_true hEnv hRun hTruth)
+  | orRight hRun hTruth _ ih => exact ih (refineEnv_sound_false hEnv hRun hTruth)
+  | letBody hRun _ ih => exact ih (letSlot_matches hEnv hRun)
+  | assumeBody hr _ ih => exact ih (hEnv.cons hr)
+  | inputs hArgs _ ih => exact ih hArgs
+
+/-- A definite type error at a reached site is a definite failure there. -/
+theorem definiteSite_sound {venv venv' : VEnv} {tenv tenv' : TEnv} {expr call : CoreExpr}
+    {code : String} {expected actual : Option Ty}
+    (hEnv : MatchesEnv venv tenv) (hReach : Reach venv tenv expr venv' tenv' call)
+    (hCall : CallReady venv' call)
+    (hc : (infer tenv' call).verdict = .definiteTypeError code expected actual)
+    (fuel : Nat) (hf : call.cost ≤ fuel) : DefiniteFailure fuel venv' call :=
+  definiteTypeError_sound_raw (hReach.matches hEnv) hCall hc fuel hf
+
+/-- Primitive calls are the only expressions that report a definite type error of
+their own. -/
+def CoreExpr.primitiveCall : CoreExpr → Bool
+  | .inc _ | .numeric .. | .numericIdentity .. | .checkArg .. | .wrongArity .. => true
+  | _ => false
+
+private theorem withType_diagnostic {a : Inference} {g : Ty → Inference}
+    (h : (withType a g).diagnostic = true) :
+    ∃ t, a.verdict = .accepted t ∧ (g t).diagnostic = true ∧
+      (withType a g).verdict = (g t).verdict := by
+  unfold withType at h ⊢
+  split at h
+  · rename_i t ht
+    exact ⟨t, ht, h, rfl⟩
+  · simp [result] at h
+
+private theorem withType_findings {a : Inference} {g : Ty → Inference} {f : Finding}
+    (h : f ∈ (withType a g).findings) :
+    f ∈ a.findings ∨ ∃ t, f ∈ (g t).findings := by
+  unfold withType at h
+  split at h
+  · simp only [List.mem_append] at h
+    rcases h with h | h
+    · exact .inl h
+    · exact .inr ⟨_, h⟩
+  · exact .inl (by simpa [result] using h)
+
+private theorem diagnostic_site {tenv : TEnv} {expr : CoreExpr} {code : String}
+    {expected actual : Option Ty}
+    (hd : (infer tenv expr).diagnostic = true)
+    (hv : (infer tenv expr).verdict = .definiteTypeError code expected actual) :
+    ∃ tenv' call, Site tenv expr tenv' call ∧ call.primitiveCall = true ∧
+      (infer tenv' call).verdict = (infer tenv expr).verdict := by
+  induction expr generalizing tenv with
+  | inc | numeric | numericIdentity | checkArg | wrongArity =>
+    exact ⟨tenv, _, .refl, rfl, rfl⟩
+  | letE binder value body _ ib =>
+    cases ha : (infer tenv value).verdict <;> simp [infer, ha, result, blocked] at hd hv ⊢
+    rename_i t
+    obtain ⟨tenv', call, hs, hp, he⟩ := ib hd hv
+    exact ⟨tenv', call, .letBody (by simpa only [letSlot, ha] using hs), hp, he⟩
+  | seq first rest _ ir =>
+    cases ha : (infer tenv first).verdict <;> simp [infer, ha, result, blocked] at hd hv ⊢
+    obtain ⟨tenv', call, hs, hp, he⟩ := ir hd hv
+    exact ⟨tenv', call, .operand .seqRest hs, hp, he⟩
+  | destructMap | collection | someQ | notE =>
+    exfalso
+    obtain ⟨_, _, hg, _⟩ := withType_diagnostic hd
+    first | (split at hg <;> simp [result] at hg) | simp [result] at hg
+  | entry =>
+    exfalso
+    obtain ⟨_, _, hg, _⟩ := withType_diagnostic hd
+    obtain ⟨_, _, hg, _⟩ := withType_diagnostic hg
+    split at hg <;> simp [result] at hg
+  | vectorCons | conj =>
+    exfalso
+    obtain ⟨_, _, hg, _⟩ := withType_diagnostic hd
+    obtain ⟨_, _, hg, _⟩ := withType_diagnostic hg
+    split at hg <;> simp [result] at hg
+  | assoc | get =>
+    exfalso
+    obtain ⟨_, _, hg, _⟩ := withType_diagnostic hd
+    obtain ⟨_, _, hg, _⟩ := withType_diagnostic hg
+    obtain ⟨_, _, hg, _⟩ := withType_diagnostic hg
+    repeat' split at hg
+    all_goals simp [result] at hg
+  | var i =>
+    exfalso
+    simp only [infer] at hd
+    split at hd <;> simp [result] at hd
+  | _ =>
+    exfalso
+    simp [infer, child, result] at hd
+
+/-- Every finding reported as a definite type error comes from a primitive call
+at a site of the checked expression. -/
+theorem definiteFinding_site {tenv : TEnv} {expr : CoreExpr} {f : Finding} {code : String}
+    {expected actual : Option Ty}
+    (hf : f ∈ (infer tenv expr).findings) (hd : f.diagnostic = true)
+    (hv : f.verdict = .definiteTypeError code expected actual) :
+    ∃ tenv' call, Site tenv expr tenv' call ∧ call.primitiveCall = true ∧
+      (infer tenv' call).verdict = f.verdict := by
+  induction expr generalizing tenv f with
+  | «at» span e ih =>
+    simp only [infer, child, List.mem_cons] at hf
+    rcases hf with rfl | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := diagnostic_site hd hv
+      exact ⟨tenv', call, .operand .spanned hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ih hf hd hv
+      exact ⟨tenv', call, .operand .spanned hs, hp, he⟩
+  | assumeInputs inputs body ih =>
+    simp only [infer, List.mem_map] at hf
+    obtain ⟨g, hg, rfl⟩ := hf
+    obtain ⟨tenv', call, hs, hp, he⟩ := ih (tenv := inputs) hg (by simpa [Finding.markContract] using hd) (by simpa [Finding.markContract] using hv)
+    exact ⟨tenv', call, .inputs hs, hp, he⟩
+  | contractCall args ih =>
+    simp only [infer, List.mem_map] at hf
+    obtain ⟨g, hg, rfl⟩ := hf
+    obtain ⟨tenv', call, hs, hp, he⟩ := ih hg (by simpa [Finding.markContract] using hd) (by simpa [Finding.markContract] using hv)
+    exact ⟨tenv', call, .operand .contractCall hs, hp, he⟩
+  | assumeCall span args ret body ia ib =>
+    simp only [infer, List.mem_append, List.mem_map, List.mem_cons] at hf
+    rcases hf with ⟨g, hg, rfl⟩ | rfl | ⟨g, hg, rfl⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ia hg (by simpa [Finding.markContract] using hd) (by simpa [Finding.markContract] using hv)
+      exact ⟨tenv', call, .operand .assumeArgs hs, hp, he⟩
+    · simp at hd
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ib hg (by simpa [Finding.markContract] using hd) (by simpa [Finding.markContract] using hv)
+      exact ⟨tenv', call, .assumeBody hs, hp, he⟩
+  | checkArg callee expected' arg ih =>
+    rcases withType_findings hf with hf | ⟨_, hf⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ih hf hd hv
+      exact ⟨tenv', call, .operand .checkArg hs, hp, he⟩
+    · split at hf <;> simp [result] at hf
+  | destructMap arg ih =>
+    rcases withType_findings hf with hf | ⟨_, hf⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ih hf hd hv
+      exact ⟨tenv', call, .operand .destructMap hs, hp, he⟩
+    · split at hf <;> simp [result] at hf
+  | collection op arg ih =>
+    rcases withType_findings hf with hf | ⟨_, hf⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ih hf hd hv
+      exact ⟨tenv', call, .operand .collection hs, hp, he⟩
+    · split at hf <;> simp [result] at hf
+  | numericIdentity multiply arg ih =>
+    rcases withType_findings hf with hf | ⟨_, hf⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ih hf hd hv
+      exact ⟨tenv', call, .operand .numericIdentity hs, hp, he⟩
+    · simp only [numericIdentityResult] at hf
+      split at hf <;> simp [result] at hf
+  | someQ arg ih =>
+    rcases withType_findings hf with hf | ⟨_, hf⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ih hf hd hv
+      exact ⟨tenv', call, .operand .someQ hs, hp, he⟩
+    · simp [result] at hf
+  | notE arg ih =>
+    rcases withType_findings hf with hf | ⟨_, hf⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ih hf hd hv
+      exact ⟨tenv', call, .operand .notE hs, hp, he⟩
+    · simp [result] at hf
+  | inc arg ih =>
+    rcases withType_findings hf with hf | ⟨_, hf⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ih hf hd hv
+      exact ⟨tenv', call, .operand .inc hs, hp, he⟩
+    · simp [result] at hf
+  | entry key value rest iv ir =>
+    rcases withType_findings hf with hf | ⟨_, hf⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := iv hf hd hv
+      exact ⟨tenv', call, .operand .entryValue hs, hp, he⟩
+    · rcases withType_findings hf with hf | ⟨_, hf⟩
+      · obtain ⟨tenv', call, hs, hp, he⟩ := ir hf hd hv
+        exact ⟨tenv', call, .operand .entryRest hs, hp, he⟩
+      · split at hf <;> simp [result] at hf
+  | vectorCons value rest iv ir =>
+    simp only [infer, List.mem_append] at hf
+    rcases hf with hf | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := iv hf hd hv
+      exact ⟨tenv', call, .operand .vectorValue hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ir hf hd hv
+      exact ⟨tenv', call, .operand .vectorRest hs, hp, he⟩
+  | numeric op left right il ir =>
+    simp only [infer, List.mem_append] at hf
+    rcases hf with hf | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := il hf hd hv
+      exact ⟨tenv', call, .operand .numericLeft hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ir hf hd hv
+      exact ⟨tenv', call, .operand .numericRight hs, hp, he⟩
+  | conj coll item il ir =>
+    simp only [infer, List.mem_append] at hf
+    rcases hf with hf | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := il hf hd hv
+      exact ⟨tenv', call, .operand .conjColl hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ir hf hd hv
+      exact ⟨tenv', call, .operand .conjItem hs, hp, he⟩
+  | assoc map key value im ik iv =>
+    simp only [infer, List.mem_append] at hf
+    rcases hf with (hf | hf) | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := im hf hd hv
+      exact ⟨tenv', call, .operand .assocMap hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ik hf hd hv
+      exact ⟨tenv', call, .operand .assocKey hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := iv hf hd hv
+      exact ⟨tenv', call, .operand .assocValue hs, hp, he⟩
+  | get map key fallback im ik id =>
+    simp only [infer, List.mem_append] at hf
+    rcases hf with (hf | hf) | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := im hf hd hv
+      exact ⟨tenv', call, .operand .getMap hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ik hf hd hv
+      exact ⟨tenv', call, .operand .getKey hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := id hf hd hv
+      exact ⟨tenv', call, .operand .getFallback hs, hp, he⟩
+  | letE binder value body iv ib =>
+    simp only [infer, List.mem_append, List.mem_cons] at hf
+    rcases hf with hf | rfl | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := iv hf hd hv
+      exact ⟨tenv', call, .operand .letValue hs, hp, he⟩
+    · simp at hd
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ib hf hd hv
+      exact ⟨tenv', call, .letBody hs, hp, he⟩
+  | seq first rest i1 i2 =>
+    simp only [infer, List.mem_append] at hf
+    rcases hf with hf | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := i1 hf hd hv
+      exact ⟨tenv', call, .operand .seqFirst hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := i2 hf hd hv
+      exact ⟨tenv', call, .operand .seqRest hs, hp, he⟩
+  | ifE test yes no it iy ino =>
+    simp only [infer, List.mem_append] at hf
+    rcases hf with (hf | hf) | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := it hf hd hv
+      exact ⟨tenv', call, .operand .ifTest hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := iy hf hd hv
+      exact ⟨tenv', call, .ifYes hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ino hf hd hv
+      exact ⟨tenv', call, .ifNo hs, hp, he⟩
+  | andE left right il ir =>
+    simp only [infer, List.mem_append] at hf
+    rcases hf with hf | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := il hf hd hv
+      exact ⟨tenv', call, .operand .andLeft hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ir hf hd hv
+      exact ⟨tenv', call, .andRight hs, hp, he⟩
+  | orE left right il ir =>
+    simp only [infer, List.mem_append] at hf
+    rcases hf with hf | hf
+    · obtain ⟨tenv', call, hs, hp, he⟩ := il hf hd hv
+      exact ⟨tenv', call, .operand .orLeft hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ir hf hd hv
+      exact ⟨tenv', call, .orRight hs, hp, he⟩
+  | var i =>
+    simp only [infer] at hf
+    split at hf <;> simp [result] at hf
+  | _ => simp [infer, result] at hf
+
+/-- Soundness of definite diagnostics: every finding the checker reports as a
+definite type error has a site, checked under a possibly refined environment,
+such that every evaluation reaching that site with its operands evaluated fails
+definitely there. -/
+theorem definiteFinding_sound {tenv : TEnv} {expr : CoreExpr} {f : Finding} {code : String}
+    {expected actual : Option Ty}
+    (hf : f ∈ (infer tenv expr).findings) (hd : f.diagnostic = true)
+    (hv : f.verdict = .definiteTypeError code expected actual) :
+    ∃ tenv' call, Site tenv expr tenv' call ∧ call.primitiveCall = true ∧
+      ∀ venv venv' fuel, MatchesEnv venv tenv → Reach venv tenv expr venv' tenv' call →
+        CallReady venv' call → call.cost ≤ fuel → DefiniteFailure fuel venv' call := by
+  obtain ⟨tenv', call, hs, hp, he⟩ := definiteFinding_site hf hd hv
+  exact ⟨tenv', call, hs, hp, fun _ _ fuel hEnv hReach hCall hFuel =>
+    definiteSite_sound hEnv hReach hCall (he.trans hv) fuel hFuel⟩
+
+/-- The findings `checkModule` hands to Rust: each top-level form is checked in the
+empty environment, so every definite diagnostic is justified by
+`definiteFinding_sound`. -/
+theorem checkModule_definite_sound {exprs : List CoreExpr} {verdict : Verdict}
+    {findings : List Finding} {f : Finding} {code : String} {expected actual : Option Ty}
+    (hm : (verdict, findings) ∈ checkModule exprs) (hf : f ∈ findings)
+    (hd : f.diagnostic = true) (hv : f.verdict = .definiteTypeError code expected actual) :
+    ∃ expr ∈ exprs, ∃ tenv' call, Site [] expr tenv' call ∧ call.primitiveCall = true ∧
+      ∀ venv' fuel, Reach [] [] expr venv' tenv' call →
+        CallReady venv' call → call.cost ≤ fuel → DefiniteFailure fuel venv' call := by
+  simp only [checkModule, List.mem_map, Prod.mk.injEq] at hm
+  obtain ⟨expr, hexpr, -, rfl⟩ := hm
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
+  obtain ⟨c, e, hraw⟩ := limitVerdict_definite hv
+  obtain ⟨tenv', call, hs, hp, h⟩ := definiteFinding_sound hg hd hraw
+  exact ⟨expr, hexpr, tenv', call, hs, hp, fun venv' fuel hReach hCall hFuel =>
+    h [] venv' fuel (fun i t hi => by simp at hi) hReach hCall hFuel⟩
 
 end Cljsound

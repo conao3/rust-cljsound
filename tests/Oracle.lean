@@ -115,6 +115,11 @@ private def casesToCompare : List (String × CoreExpr) :=
       (.ifE (.orE (.bool false) (.notE (.someQ (.var 0)))) (.int64 0) (.inc (.var 0))))
   , ("and-some?-operand", .letE ⟨0, 0⟩ (.int64 4)
       (.andE (.someQ (.var 0)) (.inc (.var 0))))
+  , ("if-some?-else-nil", .letE ⟨0, 0⟩ .nil
+      (.ifE (.someQ (.var 0)) (.bool false) (.inc (.var 0))))
+  , ("or-local-nil", .letE ⟨0, 0⟩ .nil (.orE (.var 0) (.inc (.var 0))))
+  , ("and-nil?-operand", .letE ⟨0, 0⟩ .nil
+      (.andE (.notE (.someQ (.var 0))) (.inc (.var 0))))
   , ("thread-first", .letE ⟨0, 0⟩ (withN (.int64 5))
       (.letE ⟨0, 0⟩ (.assoc (.var 0) (.kw "m") (.int64 2))
         (.inc (lookup (.var 0)))))

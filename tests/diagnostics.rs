@@ -794,3 +794,23 @@ fn logical_forms_keep_operand_value_types() {
         );
     }
 }
+
+#[test]
+fn opposite_outcome_narrowing_reports_definite_primitive_errors() {
+    for body in [
+        "(if (some? x) false (inc x))",
+        "(or x (inc x))",
+        "(and (nil? x) (inc x))",
+        "(when-not x (inc x))",
+        "(cond (some? x) 0 :else (inc x))",
+    ] {
+        let source =
+            format!("(defn g {{:malli/schema [:=> [:cat [:maybe :int]] :any]}} [x] {body})");
+        let doc = Document::check(source, 1).unwrap();
+        for mode in [Mode::Parallel, Mode::Standalone] {
+            let diagnostics = doc.diagnostics(mode);
+            assert_eq!(diagnostics.len(), 1, "{body}: {diagnostics:?}");
+            assert_eq!(diagnostics[0].code, "definite-type-error", "{body}");
+        }
+    }
+}
