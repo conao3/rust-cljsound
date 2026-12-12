@@ -14,6 +14,16 @@ fn tag(v: V) -> String {
             expected: Some(T::Int64),
             actual: Some(T::Nil),
         } => format!("definite:{code}:Nil"),
+        V::DefiniteTypeError {
+            code,
+            expected: Some(T::Str),
+            actual: Some(T::Nil),
+        } => format!("definite:{code}:String<-Nil"),
+        V::PossibleTypeError {
+            code,
+            expected: Some(T::HmapCons { .. }),
+            ..
+        } => format!("possible-map:{code}"),
         V::PossibleTypeError {
             code,
             expected: Some(T::Int64),
@@ -53,6 +63,18 @@ fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
     let at = |start, stop, expr| E::At {
         span: Span { start, stop },
         expr: Box::new(expr),
+    };
+    let var0 = || E::Var {
+        index: 0usize.into(),
+    };
+    let check_str = |arg| E::CheckArg {
+        callee: "f".into(),
+        expected: T::Str,
+        arg: Box::new(arg),
+    };
+    let maybe_str = T::Union {
+        left: Box::new(T::Nil),
+        right: Box::new(T::Str),
     };
     let checked = check_module(vec![
         at(0, 12, inc(at(5, 6, E::Int64 { value: 7 }))),
@@ -183,11 +205,45 @@ fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
                 )),
             }),
         },
+        E::CheckArg {
+            callee: "g".into(),
+            expected: T::HmapCons {
+                key: "a".into(),
+                value: Box::new(T::Int64),
+                rest: Box::new(T::HmapOpen),
+            },
+            arg: Box::new(E::Entry {
+                key: "a".into(),
+                value: Box::new(E::Int64 { value: 1 }),
+                rest: Box::new(E::Entry {
+                    key: "a".into(),
+                    value: Box::new(E::Str { value: "s".into() }),
+                    rest: Box::new(E::EmptyMap),
+                }),
+            }),
+        },
+        E::AssumeInputs {
+            inputs: vec![Some(maybe_str.clone())],
+            body: Box::new(E::IfE {
+                test: Box::new(E::SomeQ {
+                    arg: Box::new(var0()),
+                }),
+                yes: Box::new(E::Bool { value: false }),
+                no: Box::new(at(90, 99, check_str(var0()))),
+            }),
+        },
+        E::AssumeInputs {
+            inputs: vec![Some(maybe_str)],
+            body: Box::new(E::OrE {
+                left: Box::new(var0()),
+                right: Box::new(at(100, 109, check_str(var0()))),
+            }),
+        },
     ]);
     let (verdicts, findings): (Vec<_>, Vec<_>) = checked.into_iter().unzip();
     let mut lines: Vec<_> = verdicts.into_iter().map(tag).collect();
     let findings: Vec<_> = findings.into_iter().flatten().collect();
-    for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70] {
+    for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70, 90, 100] {
         lines.push(match hover_at(findings.clone(), cursor) {
             Some(f) => format!(
                 "{}:{}:{}:{}",

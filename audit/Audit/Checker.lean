@@ -211,3 +211,35 @@ theorem subtyCoverage_examples :
       (.hmapCons "a" .int64 .hmapNil) = .mixed := by decide
 
 #assay subtyCoverage using subtyCoverage_examples
+
+theorem mapCoverage_examples :
+    mapFields (.hmapCons "a" .int64 .hmapOpen) = some ([("a", .int64)], true) ∧
+    mapFields (.hmapCons "a" .int64 (.hmapCons "b" .str .hmapNil)) =
+      some ([("a", .int64), ("b", .str)], false) ∧
+    mapFields (.hmapCons "a" .int64 (.hmapCons "a" .str .hmapNil)) = none ∧
+    mapFields (.hmapCons "a" .int64 (.union .hmapNil .hmapOpen)) = none ∧
+    mapFields .str = none ∧
+    mapHeaded .hmapNil = true ∧
+    mapHeaded .hmapOpen = true ∧
+    mapHeaded (.hmapCons "a" .int64 .hmapNil) = true ∧
+    mapHeaded .str = false ∧
+    mapHeaded (.union .hmapNil .hmapOpen) = false ∧
+    subtyCoverage (.hmapCons "a" .int64 (.hmapCons "a" .str .hmapNil))
+      (.hmapCons "a" .int64 .hmapOpen) = .mixed ∧
+    subtyCoverage (.hmapCons "a" .int64 (.union .hmapNil .hmapOpen)) .hmapOpen = .mixed ∧
+    subtyCoverage (.hmapCons "a" .int64 .hmapNil) .str = .none ∧
+    subtyCoverage .str (.hmapCons "a" .int64 .hmapNil) = .none ∧
+    subtyCoverage .hmapNil (.hmapCons "a" .int64 .hmapNil) = .none ∧
+    subtyCoverage .hmapOpen (.hmapCons "a" .int64 .hmapNil) = .mixed ∧
+    subtyCoverage .hmapOpen .hmapOpen = .all ∧
+    subtyCoverage (.hmapCons "a" .str .hmapNil) (.hmapCons "a" .int64 .hmapOpen) = .none ∧
+    subtyCoverage (.hmapCons "a" (.union .str .int64) .hmapNil)
+      (.hmapCons "a" .int64 .hmapOpen) = .mixed ∧
+    subtyCoverage (.hmapCons "a" .never .hmapNil) (.hmapCons "a" .int64 .hmapNil) = .all ∧
+    subtyCoverage (.hmapCons "a" .int64 .hmapOpen)
+      (.hmapCons "a" .int64 (.hmapCons "b" .str .hmapNil)) = .mixed := by decide
+
+#assay mapFields using mapCoverage_examples
+#assay mapHeaded using mapCoverage_examples
+#assay fieldCoverage using mapCoverage_examples subtyCoverage_examples
+#assay mapCoverage using mapCoverage_examples subtyCoverage_examples

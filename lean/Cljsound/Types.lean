@@ -203,10 +203,44 @@ def mapFields : Ty → Option (List (String × Ty) × Bool)
   | .hmapCons k v rest =>
     match mapFields rest with
     | some (fields, isOpen) =>
-      if (fields.lookup k).isSome then some (fields, isOpen)
+      if (fields.lookup k).isSome then none
       else some ((k, v) :: fields, isOpen)
     | none => none
   | _ => none
+
+def mapHeaded : Ty → Bool
+  | .hmapNil | .hmapOpen | .hmapCons .. => true
+  | _ => false
+
+def fieldCoverage (sub : Ty → Ty → Coverage) (actual : List (String × Ty)) (actualOpen : Bool)
+    (acc : Coverage) (field : String × Ty) : Coverage :=
+  match acc with
+  | .none => .none
+  | _ =>
+    match actual.lookup field.1 with
+    | some aty =>
+      match sub aty field.2 with
+      | .empty | .all => acc
+      | .none => .none
+      | .mixed => .mixed
+    | none => if actualOpen then .mixed else .none
+
+-- `mapFields` describes only closed or open spines with distinct keys; any other
+-- pair of map types (a duplicate key or a union tail) is compared as `.mixed`.
+def mapCoverage (sub : Ty → Ty → Coverage) (a e : Ty) : Coverage :=
+  match mapFields a, mapFields e with
+  | some (af, aOpen), some (ef, eOpen) =>
+    let reqCheck := ef.foldl (fieldCoverage sub af aOpen) Coverage.all
+    match reqCheck with
+    | .none => .none
+    | _ =>
+      if eOpen then reqCheck
+      else
+        let extra := af.any fun (k, _) => (ef.lookup k).isNone
+        if extra then .none
+        else if aOpen then .mixed
+        else reqCheck
+  | _, _ => if mapHeaded a && mapHeaded e then .mixed else .none
 
 def subtyCoverageFuel : Nat → Ty → Ty → Coverage
   | 0, _, _ => .mixed
@@ -234,30 +268,7 @@ def subtyCoverageFuel : Nat → Ty → Ty → Coverage
       match subtyCoverageFuel fuel a e with
       | .empty | .all => .all
       | _ => .mixed
-    | a, e =>
-      match mapFields a, mapFields e with
-      | some (af, aOpen), some (ef, eOpen) =>
-        let reqCheck : Coverage := ef.foldl (fun (acc : Coverage) (k, ety) =>
-          match acc with
-          | .none => .none
-          | _ =>
-            match af.lookup k with
-            | some aty =>
-              match subtyCoverageFuel fuel aty ety with
-              | .empty | .all => acc
-              | .none => .none
-              | .mixed => .mixed
-            | none => if aOpen then .mixed else .none) Coverage.all
-        match reqCheck with
-        | .none => .none
-        | _ =>
-          if eOpen then reqCheck
-          else
-            let extra := af.any fun (k, _) => (ef.lookup k).isNone
-            if extra then .none
-            else if aOpen then .mixed
-            else reqCheck
-      | _, _ => .none
+    | a, e => mapCoverage (subtyCoverageFuel fuel) a e
 
 def subtyCoverage (actual expected : Ty) : Coverage :=
   subtyCoverageFuel 64 actual expected
