@@ -97,11 +97,11 @@ Measured with the release binary (`cljsound check <dir>`, Linux x86-64, median o
 
 | Repository | Scope | Files | Diagnostics (`parallel` / `standalone`) | Median (`parallel`) | Median (`standalone`) |
 | --- | --- | ---: | --- | ---: | ---: |
-| [clojure-lsp](https://github.com/clojure-lsp/clojure-lsp/tree/8633c3d8b7795e487c50712d67a1d1110a8fa34f/lib/src) | `lib/src` | 68 | 0 / 0 | 131.9 ms | 122.1 ms |
-| [clojure/clojure](https://github.com/clojure/clojure/tree/979233bb1047b8ffa3979024c97d02aa4c289e3a/src/clj) | `src/clj` | 49 | 0 / 0 | 129.4 ms | 131.0 ms |
-| [leanfran](https://github.com/conao3/lean-leanfran/tree/e10704ff233cb38bde940fdb4bd0338329e25a4e/langs/Clojure/src/leanfran) | `langs/Clojure/src/leanfran` | 7 | 0 / 0 | 29.6 ms | 39.1 ms |
+| [clojure-lsp](https://github.com/clojure-lsp/clojure-lsp/tree/8633c3d8b7795e487c50712d67a1d1110a8fa34f/lib/src) | `lib/src` | 68 | 0 / 0 | 249.1 ms | 251.1 ms |
+| [clojure/clojure](https://github.com/clojure/clojure/tree/979233bb1047b8ffa3979024c97d02aa4c289e3a/src/clj) | `src/clj` | 49 | 0 / 0 | 240.3 ms | 242.3 ms |
+| [leanfran](https://github.com/conao3/lean-leanfran/tree/e10704ff233cb38bde940fdb4bd0338329e25a4e/langs/Clojure/src/leanfran) | `langs/Clojure/src/leanfran` | 7 | 0 / 0 | 64.1 ms | 64.1 ms |
 
-On the pinned `clojure-lsp` and `leanfran` corpora, `cljsound` resolves **566 / 1,627** (34.8%) and **156 / 416** (37.5%) syntactic core-call candidates with zero false positives, and catches the injected `:line` → `:lin` fault in `clojure_lsp.shared/position->row-col` via `{:malli/schema ...}`, `(m/=> ...)`, or destructured `[{:keys [lin character]}]`. See [docs/corpus-evaluation.md](docs/corpus-evaluation.md#m4-corpus-reevaluation) for full per-call tables, mutation tests, and reproduction steps.
+On the pinned `clojure-lsp` and `leanfran` corpora, `cljsound` resolves **583 / 1,627** (35.8%) and **159 / 416** (38.2%) syntactic core-call candidates with zero false positives, and catches the injected `:line` → `:lin` fault in `clojure_lsp.shared/position->row-col` via `{:malli/schema ...}`, `(m/=> ...)`, or destructured `[{:keys [lin character]}]`. See [docs/corpus-evaluation.md](docs/corpus-evaluation.md#current-corpus-evaluation) for full per-call tables, mutation tests, and reproduction steps.
 
 ## Install
 
@@ -256,13 +256,15 @@ For example, covering `conj` on vectors and sequences means `conjValue_sound` pr
 
 - **Verified core:** literals, local variables, closed and open keyword maps, local `let`, `if`, `some?`, `nil?`, `not`, `and`, `or`, two- and three-argument `get`, keyword lookup, map destructuring guards (`destructMap`), vectors and sequences, `first`, `rest`, `next`, `count`, `assoc` on keyword maps, `conj` on `nil`/vectors/sequences, and integer `inc`, `+`, `-`, `*`, and numeric comparisons (including unary `+`/`*` preserving `nil` and short-circuiting comparison chains).
 - **Occurrence typing:** a test yields refinements of local bindings for its true and false outcomes (`refineEnv`, proved sound by `refineEnv_sound`). `some?`, `nil?`, bare local truthiness, `not`, and `(some? (:k m))` are understood; `and` operands and the true branch see earlier operands' true outcomes, and `or` operands and the false branch see earlier operands' false outcomes. `if`, `when`, `when-not`, `if-not`, and `cond` clauses use these refinements, so `(and (some? x) (f x))` and `(if (nil? x) false (f x))` check `(f x)` with `x` narrowed from `[:maybe :string]` to `:string`. The false branch of a multi-operand `and` and the true branch of a multi-operand `or` are not refined.
+- **Definite diagnostics:** every error-level diagnostic is justified by `checkModule_definite_sound` (via `definiteFinding_sound`): each finding with a definite verdict comes from a primitive call (`inc`, numeric operators, unary `+`/`*`, wrong arity, or a Malli-checked argument) at a site whose type environment may be refined by `if`, `when`, `cond`, `and`, `or`, and `not` tests or extended by `let`. Whenever evaluation reaches that site (`Reach`, which follows the test outcome that selects a branch or operand) with the call's operands evaluated, the call fails definitely (`DefiniteFailure`): a primitive call raises a modeled type error, and a Malli-checked argument has a value outside the declared parameter type in the model (`subtyCoverage_none_sound`). Malli contract positions, which the reference evaluator does not run, are entered under the contract's assumptions (the call returns its declared type; the arguments match the declared inputs).
+- **Map contracts with an unknown field layout are warnings:** a Malli-checked argument compared against a map type is a definite error only when both map types have a closed or open spine with distinct keys; any other pair of map types (a duplicated key or a union tail) yields a possible type error.
 - **Lowered into the core by the Rust resolver:** map destructuring (`{:keys [...]}`, `{:ns/keys [...]}`, `{sym :kw}`, nested patterns, `:or`, `:as`), vector destructuring (`[a b & more :as v]`), `when`, `when-not`, `if-not`, `when-let`, `when-some`, `if-let`, `if-some`, `cond`, `case`, `->`, `->>`, `some->`, `some->>`, `cond->`, `cond->>`, `loop`, `defmethod`, and single-/multi-arity `defn`/`defn-`.
 
 ## Trusted computing base
 
 The Lean theorem applies to the formal model, not arbitrary JVM Clojure execution. End-to-end reliability also depends on:
 
-- The Lean 4 kernel and stated semantics/typing definitions. Agreement with JVM Clojure 1.12.7 is checked by 99 differential oracle tests (`make check-oracle`), not a formal proof about the JVM.
+- The Lean 4 kernel and stated semantics/typing definitions. Agreement with JVM Clojure 1.12.7 is checked by 102 differential oracle tests (`make check-oracle`), not a formal proof about the JVM.
 - Tree-sitter and `tree-sitter-clojure`, plus Rust source decoding, CST-to-AST lowering, name resolution, and source-span mapping.
 - `leanfran`'s Rust translation/runtime and Rust/C toolchains.
 - Rust CLI/SARIF/LSP orchestration (file discovery, UTF-16 position conversion, JSON-RPC framing).

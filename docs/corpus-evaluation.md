@@ -295,37 +295,41 @@ Measured with the release binary (`cljsound check <dir> --mode <mode> --output j
 | `clojure/clojure` | `src/clj` (`979233bb`) | 49 | 0 / 0 | 95.5 ms | 100.4 ms |
 | `leanfran` | `langs/Clojure/src/leanfran` (`e10704ff`) | 7 | 0 / 0 | 36.6 ms | 41.0 ms |
 
-## M4 corpus reevaluation
+## Current corpus evaluation
 
-M4 lowers threading macros (`->`, `->>`, `some->`, `some->>`, `cond->`,
-`cond->>`), `case`, and `defmethod`, and adds same-file Malli call-site
-argument checking (`checkArg` / `subtyCoverage`) and return-type propagation
-(`assumeCall`).
+Measured at cljsound [`0ef911e`](https://github.com/conao3/rust-cljsound/commit/0ef911e)
+against the pinned `clojure-lsp` (`8633c3d8`), `clojure/clojure` (`979233bb`),
+and `leanfran` (`e10704ff`) sources, with the reproduction steps above.
 
 All 124 unmodified files across `clojure-lsp` (68 files), `clojure/clojure`
-(49 files), and `leanfran` (7 files) produce **0 diagnostics** in both
+(49 files), and `leanfran` (7 files) parse and produce **0 diagnostics** in both
 `parallel` and `standalone` modes.
+
+The injected `:line` → `:lin` fault in `clojure_lsp.shared/position->row-col`
+yields one definite type error on the mutated `inc` under the closed-map input
+contract `[:map {:closed true} [:line :int] [:character :int]]`, in both modes,
+whether the contract is a `{:malli/schema ...}` attr-map, a `(malli.core/=> ...)`
+declaration, or an attr-map with destructured `[{:keys [lin character]}]`. The
+unmutated variants produce no diagnostics.
 
 ### Call reach
 
-Each cell shows syntactic candidates / calls resolved by M4 / inferred result
-types on the unedited corpus **without** Malli contracts. Compared with M2,
-resolved calls more than doubled on `clojure-lsp` (246 → 566 / 1,627, **34.8%**,
-**+130.1%**) and rose **+90.2%** on `leanfran` (82 → 156 / 416, **37.5%**),
-including the first inferred call result type on unedited upstream code (`conj`
-in `leanfran`). Exact typed expression hovers outside this call set rose to
-**137** in `clojure-lsp` (up from 93 in M2 / 111 in M3) and **19** in
-`leanfran` (up from 13 in M2 / 15 in M3).
+Each cell shows syntactic candidates / resolved calls / inferred result types on
+the unedited corpus **without** Malli contracts. `cljsound` resolves
+**583 / 1,627** (35.8%) candidates in `clojure-lsp` and **159 / 416** (38.2%) in
+`leanfran`, and infers one call result type (`conj` in `leanfran`). The corpora
+have **137** (`clojure-lsp`) and **19** (`leanfran`) exact typed expression
+hovers outside this call set.
 
 | Call | clojure-lsp | leanfran |
 | --- | ---: | ---: |
-| `get` | 76 / 31 / 0 | 11 / 3 / 0 |
+| `get` | 76 / 32 / 0 | 11 / 3 / 0 |
 | `inc` | 46 / 21 / 0 | 10 / 8 / 0 |
 | `some?` | 4 / 3 / 0 | 4 / 3 / 0 |
-| Keyword lookup | 972 / 214 / 0 | 96 / 19 / 0 |
+| Keyword lookup | 972 / 230 / 0 | 96 / 20 / 0 |
 | `first` | 74 / 43 / 0 | 94 / 26 / 0 |
 | `rest` | 12 / 6 / 0 | 13 / 4 / 0 |
-| `next` | 3 / 3 / 0 | 5 / 4 / 0 |
+| `next` | 3 / 3 / 0 | 5 / 5 / 0 |
 | `count` | 91 / 39 / 0 | 73 / 25 / 0 |
 | `assoc` | 141 / 63 / 0 | 16 / 10 / 0 |
 | `conj` | 86 / 62 / 0 | 21 / 15 / 1 |
@@ -333,19 +337,19 @@ in `leanfran`). Exact typed expression hovers outside this call set rose to
 | `-` | 24 / 17 / 0 | 11 / 4 / 0 |
 | `*` | 9 / 3 / 0 | 6 / 2 / 0 |
 | `<` | 14 / 8 / 0 | 24 / 20 / 0 |
-| `<=` | 13 / 10 / 0 | 7 / 3 / 0 |
+| `<=` | 13 / 10 / 0 | 7 / 4 / 0 |
 | `>` | 23 / 17 / 0 | 1 / 1 / 0 |
 | `>=` | 8 / 7 / 0 | 6 / 4 / 0 |
 | `==` | 0 / 0 / 0 | 4 / 1 / 0 |
-| **Total** | **1,627 / 566 / 0** | **416 / 156 / 1** |
+| **Total** | **1,627 / 583 / 0** | **416 / 159 / 1** |
 
 ### Project-wide CLI timings
 
-Measured with the M4 release binary (`cljsound check <dir> --mode <mode> --output json`,
+Measured with the release binary (`cljsound check <dir> --mode <mode> --output json`,
 1 warm-up + median of 5 runs on Linux x86-64):
 
 | Repository | Scope | Files | Diagnostics (parallel / standalone) | Median (parallel) | Median (standalone) |
 | --- | --- | ---: | --- | ---: | ---: |
-| `clojure-lsp` | `lib/src` (`8633c3d8`) | 68 | 0 / 0 | 131.9 ms | 122.1 ms |
-| `clojure/clojure` | `src/clj` (`979233bb`) | 49 | 0 / 0 | 129.4 ms | 131.0 ms |
-| `leanfran` | `langs/Clojure/src/leanfran` (`e10704ff`) | 7 | 0 / 0 | 29.6 ms | 39.1 ms |
+| `clojure-lsp` | `lib/src` (`8633c3d8`) | 68 | 0 / 0 | 249.1 ms | 251.1 ms |
+| `clojure/clojure` | `src/clj` (`979233bb`) | 49 | 0 / 0 | 240.3 ms | 242.3 ms |
+| `leanfran` | `langs/Clojure/src/leanfran` (`e10704ff`) | 7 | 0 / 0 | 64.1 ms | 64.1 ms |
