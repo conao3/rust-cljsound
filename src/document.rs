@@ -110,9 +110,7 @@ impl Document {
                     ),
                     _ => return None,
                 };
-                if f.contract {
-                    message.push_str(" (under the Malli input contract)");
-                }
+                append_assumptions(&mut message, f);
                 Some(Diagnostic {
                     range: self.lines.range(&self.text, &f.span)?,
                     severity,
@@ -144,9 +142,7 @@ impl Document {
             }
             Verdict::Unchecked { reason } => format!("Unchecked: {}", reason.replace('-', " ")),
         };
-        if finding.contract {
-            value.push_str(" (under the Malli input contract)");
-        }
+        append_assumptions(&mut value, &finding);
         Some(Hover {
             range: self.lines.range(&self.text, &finding.span)?,
             contents: Markup {
@@ -154,6 +150,15 @@ impl Document {
                 value,
             },
         })
+    }
+}
+
+fn append_assumptions(text: &mut String, finding: &Finding) {
+    if finding.contract {
+        text.push_str(" (under the Malli input contract)");
+    }
+    if finding.clantic {
+        text.push_str(" (under the Clantic return contract)");
     }
 }
 

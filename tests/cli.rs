@@ -292,3 +292,196 @@ fn check_reports_path_for_non_utf8_file() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn check_reports_clantic_lookup_errors_after_successful_validation() {
+    let root = temp_dir("clantic");
+    fs::write(
+        root.join("resolver.clj"),
+        r#"(ns app.resolver (:require [conao3.clantic :as c]))
+(def player-schema {:profile {:player/score :int}
+                    :bonus [:optional :int]
+                    :limit [:default :int nil]})
+(defn typo [raw]
+  (inc (:scroe (c/validate {:name :string :score [:default :int 0]} raw))))
+(defn good [raw]
+  (inc (:score (c/validate {:name :string :score [:default :int 0]} raw))))
+(defn nested-typo [raw]
+  (inc (get (:profile (conao3.clantic/validate player-schema raw)) :player/scroe)))
+(defn nested-good [raw]
+  (inc (get (:profile (c/validate player-schema raw)) :player/score)))
+(defn bound [raw]
+  (let [{:keys [profile]} (c/validate player-schema raw)]
+    (inc (:player/scroe profile))))
+(defn optional [raw]
+  (inc (:bonus (c/validate player-schema raw))))
+(defn guarded [raw]
+  (let [m (c/validate player-schema raw)]
+    (if (some? (:bonus m)) (inc (:bonus m)) 0)))
+(defn verbatim-default [raw]
+  (inc (:limit (c/validate player-schema raw))))
+(defn threaded [raw]
+  (-> (c/validate player-schema raw) :profile :player/scroe inc))
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args(["check", "resolver.clj", "--output", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostics: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let actual: Vec<_> = diagnostics
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|diagnostic| {
+            let message = diagnostic["message"].as_str().unwrap();
+            assert!(
+                message.ends_with("(under the Clantic return contract)"),
+                "{message}"
+            );
+            (
+                diagnostic["range"]["start"]["line"].as_u64().unwrap(),
+                diagnostic["code"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            (5, "definite-type-error"),
+            (9, "definite-type-error"),
+            (14, "definite-type-error"),
+            (16, "possible-type-error"),
+            (21, "possible-type-error"),
+            (23, "definite-type-error"),
+        ],
+        "{diagnostics}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn check_leaves_unresolved_clantic_schema_and_names_unchecked() {
+    let root = temp_dir("clantic-unchecked");
+    fs::write(
+        root.join("resolver.clj"),
+        r#"(ns app.resolver
+  (:require [conao3.clantic :as c] [app.other :as other :refer [validate]]
+            [app.different :as-alias conao3.clantic]))
+(def schema {:score :int})
+(def replaceable {:score :int})
+(def replaceable {:scroe :int})
+(defn unchecked-examples [raw schema validate get]
+  (inc (:scroe (c/validate schema raw)))
+  (inc (:scroe (c/validate replaceable raw)))
+  (inc (:scroe (validate {:score :int} raw)))
+  (inc (:scroe (other/validate {:score :int} raw)))
+  (inc (:scroe (conao3.clantic/validate {:score :int} raw)))
+  (inc (:scroe (c/validate {:score :int :dynamic [:validate :int pred]} raw)))
+  (inc (:scroe (c/validate {:score [:default :int (calculate)]} raw)))
+  (inc (:scroe (c/validate {::score :int} raw)))
+  (inc (:scroe (c/validate #:app{:score :int} raw)))
+  (inc (:scroe (c/validate {:score :int :score :string} raw)))
+  (inc (get (c/validate {:score :int} raw) :scroe)))
+(defn same-file-shadow [raw]
+  (let [schema {:scroe :int}]
+    (inc (:scroe (c/validate schema raw)))))
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        root.join("late_namespace.clj"),
+        r#"(def schema {:score :int})
+(ns app.late (:require [conao3.clantic :as c] [app.shape :refer [schema]]))
+(defn unchecked-before-ns [raw] (inc (:scroe (c/validate schema raw))))
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("shadowed_core.clj"),
+        r#"(ns app.shadowed (:require [conao3.clantic :as c]))
+(do (defn inc [x] x))
+(defn unchecked-core [raw] (inc (:scroe (c/validate {:score :int} raw))))
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args(["check", ".", "--mode", "standalone", "--output", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let diagnostics: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(diagnostics, serde_json::json!([]));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn check_distinguishes_clantic_decoder_success_and_failure() {
+    let root = temp_dir("clantic-decoder");
+    fs::write(
+        root.join("resolver.clj"),
+        r#"(ns app.resolver (:require [conao3.clantic :as c]))
+(def decoder (c/compile-decoder {:name :string :score [:default :int "0"]}))
+(defn guarded-typo [raw]
+  (if-let [row (:ok (c/decode-result decoder raw))]
+    (inc (:scroe row))
+    0))
+(defn guarded-good [raw]
+  (if-let [row (:ok (conao3.clantic/decode-result decoder raw))]
+    (inc (:score row))
+    0))
+(defn unguarded [raw]
+  (inc (:score (:ok (c/decode-result decoder raw)))))
+(defn failure [raw]
+  (if-some [issues (:error (c/decode-result decoder raw))]
+    (inc (:code (first issues)))
+    0))
+(defn shadowed [decoder raw]
+  (inc (:scroe (:ok (c/decode-result decoder raw)))))
+(defn raw-input [raw]
+  (c/decode-result decoder (inc (:scroe {:score 0}))))
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args(["check", "resolver.clj", "--output", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostics: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let actual: Vec<_> = diagnostics
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|diagnostic| {
+            (
+                diagnostic["range"]["start"]["line"].as_u64().unwrap(),
+                diagnostic["code"].as_str().unwrap(),
+                diagnostic["message"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("(under the Clantic return contract)"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            (4, "definite-type-error", true),
+            (11, "possible-type-error", true),
+            (14, "definite-type-error", true),
+            (19, "definite-type-error", false),
+        ],
+        "{diagnostics}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}

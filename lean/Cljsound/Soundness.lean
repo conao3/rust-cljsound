@@ -862,7 +862,7 @@ def FreeIn (i : Nat) : CoreExpr → Prop
   | .entry _ l r | .seq l r | .vectorCons l r | .numeric _ l r | .conj l r
   | .andE l r | .orE l r =>
     FreeIn i l ∨ FreeIn i r
-  | .letE _ value body | .assumeCall _ value _ body => FreeIn i value ∨ FreeIn (i + 1) body
+  | .letE _ value body | .assumeCall _ _ value _ body => FreeIn i value ∨ FreeIn (i + 1) body
   | .ifE a b c | .get a b c | .assoc a b c => FreeIn i a ∨ FreeIn i b ∨ FreeIn i c
   | _ => False
 
@@ -930,7 +930,7 @@ private theorem infer_congr (expr : CoreExpr) {l r : TEnv}
         | zero => rfl
         | succ i => exact h i (.inr hi)
     simp only [infer, hv, hb]
-  | assumeCall callSpan args ret body ia ib =>
+  | assumeCall clantic callSpan args ret body ia ib =>
     have ha := ia (fun i hi => h i (.inl hi))
     have hb : infer (some ret :: l) body = infer (some ret :: r) body :=
       ib fun i hi => by
@@ -1349,7 +1349,7 @@ inductive Operand : CoreExpr → CoreExpr → Prop
   | spanned : Operand (.at span e) e
   | checkArg : Operand (.checkArg callee expected arg) arg
   | contractCall : Operand (.contractCall args) args
-  | assumeArgs : Operand (.assumeCall span args ret body) args
+  | assumeArgs : Operand (.assumeCall clantic span args ret body) args
   | destructMap : Operand (.destructMap arg) arg
   | entryValue : Operand (.entry key value rest) value
   | entryRest : Operand (.entry key value rest) rest
@@ -1391,16 +1391,16 @@ inductive Site : TEnv → CoreExpr → TEnv → CoreExpr → Prop
   | letBody : Site (letSlot tenv value :: tenv) body tenv' sub →
       Site tenv (.letE binder value body) tenv' sub
   | assumeBody : Site (some ret :: tenv) body tenv' sub →
-      Site tenv (.assumeCall span args ret body) tenv' sub
+      Site tenv (.assumeCall clantic span args ret body) tenv' sub
   | inputs : Site inputs body tenv' sub → Site tenv (.assumeInputs inputs body) tenv' sub
 
 /-- `Reach venv tenv expr venv' tenv' sub`: evaluating `expr` in `venv` evaluates
 the site `sub` in `venv'`, and the checker checks `sub` under `tenv'`. An `if`
 branch is entered for the test outcome that selects it, the right operand of `and`
 after a truthy left operand, the right operand of `or` after a falsy left operand,
-and a `let` body with the bound value. The reference evaluator does not run Malli
-contract positions; they are entered under the contract's assumptions (the call
-returns a value of the declared type, the arguments match the declared inputs). -/
+and a `let` body with the bound value. External contract positions are entered
+under the contract's assumptions (the call returns a value of the assumed type,
+the arguments match the declared inputs). -/
 inductive Reach : VEnv → TEnv → CoreExpr → VEnv → TEnv → CoreExpr → Prop
   | refl : Reach venv tenv expr venv tenv expr
   | operand : Operand expr c → Reach venv tenv c venv' tenv' sub →
@@ -1422,7 +1422,7 @@ inductive Reach : VEnv → TEnv → CoreExpr → VEnv → TEnv → CoreExpr → 
       Reach venv tenv (.letE binder value body) venv' tenv' sub
   | assumeBody : HasType r ret →
       Reach (r :: venv) (some ret :: tenv) body venv' tenv' sub →
-      Reach venv tenv (.assumeCall span args ret body) venv' tenv' sub
+      Reach venv tenv (.assumeCall clantic span args ret body) venv' tenv' sub
   | inputs : MatchesEnv args inputs → Reach args inputs body venv' tenv' sub →
       Reach venv tenv (.assumeInputs inputs body) venv' tenv' sub
 
@@ -1581,14 +1581,16 @@ theorem definiteFinding_site {tenv : TEnv} {expr : CoreExpr} {f : Finding} {code
     obtain ⟨g, hg, rfl⟩ := hf
     obtain ⟨tenv', call, hs, hp, he⟩ := ih hg (by simpa [Finding.markContract] using hd) (by simpa [Finding.markContract] using hv)
     exact ⟨tenv', call, .operand .contractCall hs, hp, he⟩
-  | assumeCall span args ret body ia ib =>
+  | assumeCall clantic span args ret body ia ib =>
     simp only [infer, List.mem_append, List.mem_map, List.mem_cons] at hf
     rcases hf with ⟨g, hg, rfl⟩ | rfl | ⟨g, hg, rfl⟩
-    · obtain ⟨tenv', call, hs, hp, he⟩ := ia hg (by simpa [Finding.markContract] using hd) (by simpa [Finding.markContract] using hv)
-      exact ⟨tenv', call, .operand .assumeArgs hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ia hg
+        (by cases clantic <;> exact hd) (by cases clantic <;> exact hv)
+      exact ⟨tenv', call, .operand .assumeArgs hs, hp, by cases clantic <;> exact he⟩
     · simp at hd
-    · obtain ⟨tenv', call, hs, hp, he⟩ := ib hg (by simpa [Finding.markContract] using hd) (by simpa [Finding.markContract] using hv)
-      exact ⟨tenv', call, .assumeBody hs, hp, he⟩
+    · obtain ⟨tenv', call, hs, hp, he⟩ := ib hg
+        (by cases clantic <;> exact hd) (by cases clantic <;> exact hv)
+      exact ⟨tenv', call, .assumeBody hs, hp, by cases clantic <;> exact he⟩
   | checkArg callee expected' arg ih =>
     rcases withType_findings hf with hf | ⟨_, hf⟩
     · obtain ⟨tenv', call, hs, hp, he⟩ := ih hf hd hv

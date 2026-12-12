@@ -25,12 +25,13 @@ private def genExpr : Nat → Gen CoreExpr
     let c ← genExpr fuel
     let collection ← Gen.elements [CollectionOp.first, .rest, .next, .count] (by simp)
     let numeric ← Gen.elements [NumericOp.add, .sub, .mul, .lt, .le, .gt, .ge, .eq] (by simp)
+    let clantic ← Gen.elements [true, false] (by decide)
     Gen.elements [a, .at ⟨0, 2⟩ a, .inc a, .someQ a, .ifE a b c,
       .get a b c, .entry "n" a .emptyMap, .letE ⟨1, 2⟩ a b,
       .seq a b, .wrongArity "inc" 2, .collection collection a,
       .numeric numeric a b, .vectorCons a .emptyVector, .conj a b, .assoc a (.kw "n") c,
       .assumeInputs [some .int64] a, .checkArg "f" .int64 a, .contractCall a,
-      .assumeCall ⟨0, 2⟩ a .int64 b, .destructMap a, .numericIdentity false a,
+      .assumeCall clantic ⟨0, 2⟩ a .int64 b, .destructMap a, .numericIdentity false a,
       .numericIdentity true a, .notE a, .andE a b, .orE a b] (by simp)
 
 instance : Arbitrary CoreExpr where
@@ -42,7 +43,7 @@ instance : Shrinkable CoreExpr where
     | .checkArg _ _ a | .contractCall a | .destructMap a | .numericIdentity _ a => [a]
     | .ifE a b c | .get a b c | .assoc a b c => [a, b, c]
     | .entry _ a b | .letE _ a b | .seq a b | .numeric _ a b | .vectorCons a b
-    | .conj a b | .assumeCall _ a _ b | .andE a b | .orE a b => [a, b]
+    | .conj a b | .assumeCall _ _ a _ b | .andE a b | .orE a b => [a, b]
     | _ => []
 
 private def genTy : Nat → Gen Ty
@@ -59,7 +60,9 @@ instance : Arbitrary Finding where
     let width : Nat ← Gen.choose Nat 0 8 (by decide)
     let ty ← genTy 2
     let someFlag ← Gen.elements [true, false] (by decide)
-    return ⟨⟨start.toUInt64, (start + width).toUInt64⟩, .accepted ty, someFlag, !someFlag, someFlag⟩
+    let clantic ← Gen.elements [true, false] (by decide)
+    return ⟨⟨start.toUInt64, (start + width).toUInt64⟩, .accepted ty,
+      someFlag, !someFlag, someFlag, clantic⟩
 
 instance : Shrinkable Finding where
   shrink f := if f.span.start = 0 then [] else [{ f with span.start := 0 }]

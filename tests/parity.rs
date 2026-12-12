@@ -153,6 +153,7 @@ fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
             )),
         },
         E::AssumeCall {
+            clantic: false,
             call_span: Span {
                 start: 50,
                 stop: 60,
@@ -174,6 +175,16 @@ fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
                     index: 0usize.into(),
                 }),
             )),
+        },
+        E::AssumeCall {
+            clantic: true,
+            call_span: Span {
+                start: 110,
+                stop: 120,
+            },
+            args: Box::new(at(112, 118, inc(E::Nil))),
+            ret: T::Nil,
+            body: Box::new(at(121, 128, inc(var0()))),
         },
         E::OrE {
             left: Box::new(E::Nil),
@@ -243,14 +254,15 @@ fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
     let (verdicts, findings): (Vec<_>, Vec<_>) = checked.into_iter().unzip();
     let mut lines: Vec<_> = verdicts.into_iter().map(tag).collect();
     let findings: Vec<_> = findings.into_iter().flatten().collect();
-    for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70, 90, 100] {
+    for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70, 90, 100, 110, 112, 121] {
         lines.push(match hover_at(findings.clone(), cursor) {
             Some(f) => format!(
-                "{}:{}:{}:{}",
+                "{}:{}:{}:{}:{}",
                 f.span.start,
                 f.span.stop,
                 tag(f.verdict),
-                f.contract
+                f.contract,
+                f.clantic
             ),
             None => "not-found".into(),
         });

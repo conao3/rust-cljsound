@@ -15,6 +15,7 @@ structure Finding where
   diagnostic : Bool := false
   contextual : Bool := false
   contract : Bool := false
+  clantic : Bool := false
   deriving Repr, DecidableEq
 
 structure Inference where
@@ -71,7 +72,7 @@ def withType (a : Inference) (f : Ty → Inference) : Inference :=
   | verdict => { result (blocked verdict) with findings := a.findings }
 
 def child (span : Span) (a : Inference) : Inference :=
-  { a with findings := ⟨span, a.verdict, a.diagnostic, a.contextual, false⟩ :: a.findings
+  { a with findings := ⟨span, a.verdict, a.diagnostic, a.contextual, false, false⟩ :: a.findings
            diagnostic := false }
 
 def contextArg : CoreExpr → Bool
@@ -112,6 +113,12 @@ def numericIdentityResult (multiply : Bool) (actual : Ty) (contextual : Bool) : 
 
 def Finding.markContract (f : Finding) : Finding := { f with contract := true }
 
+def Finding.markCallArgument (clantic : Bool) (f : Finding) : Finding :=
+  if clantic then f else f.markContract
+
+def Finding.markCallAssumption (clantic : Bool) (f : Finding) : Finding :=
+  if clantic then { f with clantic := true } else f.markContract
+
 theorem Finding.markContract_spec (f : Finding) :
     f.markContract = { f with contract := true } := rfl
 
@@ -134,13 +141,13 @@ def infer (env : TEnv) : CoreExpr → Inference
   | .contractCall args =>
     { result (.unchecked "contract-call") with
       findings := (infer env args).findings.map Finding.markContract }
-  | .assumeCall callSpan args ret body =>
+  | .assumeCall clantic callSpan args ret body =>
     let a := infer env args
     let b := infer (some ret :: env) body
     { result (.unchecked "contract-call") with
-      findings := a.findings.map Finding.markContract ++
-        ⟨callSpan, .accepted ret, false, false, true⟩ ::
-        b.findings.map Finding.markContract }
+      findings := a.findings.map (Finding.markCallArgument clantic) ++
+        ⟨callSpan, .accepted ret, false, false, !clantic, clantic⟩ ::
+        b.findings.map (Finding.markCallAssumption clantic) }
   | .destructMap arg => withType (infer env arg) fun ty =>
     if maySeq ty then result (.unchecked "seq-map-destructuring")
     else result (.accepted ty)
@@ -207,7 +214,7 @@ def infer (env : TEnv) : CoreExpr → Inference
     let ty := match a.verdict with | .accepted t => some t | _ => none
     let b := infer (ty :: env) body
     { (match ty with | some _ => b | none => result (blocked a.verdict)) with
-      findings := a.findings ++ ⟨binder, a.verdict, false, false, false⟩ :: b.findings }
+      findings := a.findings ++ ⟨binder, a.verdict, false, false, false, false⟩ :: b.findings }
   | .seq first rest =>
     let a := infer env first
     let b := infer env rest

@@ -216,6 +216,57 @@ Supported schemas include `:int`, `:boolean`, `:string`, `:keyword`, `:nil`, `:a
 
 For both same-file and cross-file (`ns` `:require` `:as`, `:refer`, `:rename`, `:refer :all`, and fully qualified `ns/var`) public `defn` contracts, `cljsound check` and the LSP server index workspace contracts across `.clj` / `.cljc` files, check call-site arguments against declared parameter schemas, and propagate declared return types through `let`, `when-let`/`if-let`/`if-some`/`when-some`, threading pipelines, and core calls. In LSP mode, editing a schema in one buffer automatically updates diagnostics in dependent open buffers. Resulting hovers and diagnostics are labeled `(under the Malli input contract)`.
 
+## Clantic validation in resolvers
+
+`cljsound check src` can follow fields returned by `conao3.clantic/validate`.
+For example, this Grafir-style resolver reports that `inc` receives `Nil` if
+validation succeeds.
+
+```clojure
+(ns app.resolver
+  (:require [conao3.clantic :as c]))
+
+(defn resolve-score [raw]
+  (inc (:scroe (c/validate {:name :string :score [:default :int 0]} raw))))
+```
+
+Changing `:scroe` to `:score` passes the check. Clantic selects the schema's
+keys on a successful return and inserts `0` when `:score` is missing. The
+diagnostic is labeled `under the Clantic return contract` in both CLI modes.
+
+The checker recognizes qualified calls and aliases declared with `:require`
+and `:as`. A schema can be an inline plain map or an earlier, uniquely defined
+same-file `def` with a plain map initializer. Supported fields use explicit
+keywords and the types `:int`, `:boolean`, `:string`, `:keyword`, `:nil`,
+nested maps, and one-element vector schemas such as `[:int]`. Map fields may
+use `[:optional T]` or `[:default T literal]` with a supported scalar
+literal. An optional field may be absent or explicitly nil. The type of a
+default includes the actual literal because Clantic inserts it after validating
+the input. Direct binding and destructuring, keyword lookup, and `get` work
+with these return types.
+
+For Clantic versions with compiled decoders, a same-file `def` initialized
+with `compile-decoder` can also supply the schema for `decode-result`.
+
+```clojure
+(def decoder (c/compile-decoder {:name :string :score [:default :int 0]}))
+
+(defn decode-score [raw]
+  (if-let [row (:ok (c/decode-result decoder raw))]
+    (inc (:score row))
+    0))
+```
+
+The result is either `{:ok value}` or `{:error issues}`. A lookup through
+`:ok` may return nil until the success branch is selected. The decoder
+validates and coerces a default before returning it on success.
+
+Unsupported schemas and unresolved calls remain unchecked. The static
+resolution assumes ordinary namespace loading and stable Vars. Lean checks the
+modeled operations on the returned value under the schema-derived assumption.
+The Rust model of Clantic's return shape and Clantic's runtime validation
+behavior are outside the Lean proof.
+
 ## Editor integration (LSP)
 
 Run `cljsound server run-server` as an add-on alongside `clojure-lsp` for live diagnostics and type hover. Clients can override the mode with `initializationOptions.mode`.
@@ -256,7 +307,7 @@ For example, covering `conj` on vectors and sequences means `conjValue_sound` pr
 
 - **Verified core:** literals, local variables, closed and open keyword maps, local `let`, `if`, `some?`, `nil?`, `not`, `and`, `or`, two- and three-argument `get`, keyword lookup, map destructuring guards (`destructMap`), vectors and sequences, `first`, `rest`, `next`, `count`, `assoc` on keyword maps, `conj` on `nil`/vectors/sequences, and integer `inc`, `+`, `-`, `*`, and numeric comparisons (including unary `+`/`*` preserving `nil` and short-circuiting comparison chains).
 - **Occurrence typing:** a test yields refinements of local bindings for its true and false outcomes (`refineEnv`, proved sound by `refineEnv_sound`). `some?`, `nil?`, bare local truthiness, `not`, and `(some? (:k m))` are understood; `and` operands and the true branch see earlier operands' true outcomes, and `or` operands and the false branch see earlier operands' false outcomes. `if`, `when`, `when-not`, `if-not`, and `cond` clauses use these refinements, so `(and (some? x) (f x))` and `(if (nil? x) false (f x))` check `(f x)` with `x` narrowed from `[:maybe :string]` to `:string`. The false branch of a multi-operand `and` and the true branch of a multi-operand `or` are not refined.
-- **Definite diagnostics:** every error-level diagnostic is justified by `checkModule_definite_sound` (via `definiteFinding_sound`): each finding with a definite verdict comes from a primitive call (`inc`, numeric operators, unary `+`/`*`, wrong arity, or a Malli-checked argument) at a site whose type environment may be refined by `if`, `when`, `cond`, `and`, `or`, and `not` tests or extended by `let`. Whenever evaluation reaches that site (`Reach`, which follows the test outcome that selects a branch or operand) with the call's operands evaluated, the call fails definitely (`DefiniteFailure`): a primitive call raises a modeled type error, and a Malli-checked argument has a value outside the declared parameter type in the model (`subtyCoverage_none_sound`). Malli contract positions, which the reference evaluator does not run, are entered under the contract's assumptions (the call returns its declared type; the arguments match the declared inputs).
+- **Definite diagnostics:** every error-level diagnostic is justified by `checkModule_definite_sound` (via `definiteFinding_sound`): each finding with a definite verdict comes from a primitive call (`inc`, numeric operators, unary `+`/`*`, wrong arity, or a Malli-checked argument) at a site whose type environment may be refined by `if`, `when`, `cond`, `and`, `or`, and `not` tests or extended by `let`. Whenever evaluation reaches that site (`Reach`, which follows the test outcome that selects a branch or operand) with the call's operands evaluated, the call fails definitely (`DefiniteFailure`): a primitive call raises a modeled type error, and a Malli-checked argument has a value outside the declared parameter type in the model (`subtyCoverage_none_sound`). Contract positions are entered under their assumptions. Malli arguments and returns match their declared types, and successful Clantic returns match the shape inferred by the resolver.
 - **Map contracts with an unknown field layout are warnings:** a Malli-checked argument compared against a map type is a definite error only when both map types have a closed or open spine with distinct keys; any other pair of map types (a duplicated key or a union tail) yields a possible type error.
 - **Lowered into the core by the Rust resolver:** map destructuring (`{:keys [...]}`, `{:ns/keys [...]}`, `{sym :kw}`, nested patterns, `:or`, `:as`), vector destructuring (`[a b & more :as v]`), `when`, `when-not`, `if-not`, `when-let`, `when-some`, `if-let`, `if-some`, `cond`, `case`, `->`, `->>`, `some->`, `some->>`, `cond->`, `cond->>`, `loop`, `defmethod`, and single-/multi-arity `defn`/`defn-`.
 
@@ -268,6 +319,7 @@ The Lean theorem applies to the formal model, not arbitrary JVM Clojure executio
 - Tree-sitter and `tree-sitter-clojure`, plus Rust source decoding, CST-to-AST lowering, name resolution, and source-span mapping.
 - `leanfran`'s Rust translation/runtime and Rust/C toolchains.
 - Rust CLI/SARIF/LSP orchestration (file discovery, UTF-16 position conversion, JSON-RPC framing).
+- The Clantic return shape inferred by the Rust resolver, when a successful Clantic return is assumed.
 - Written Malli contracts, when present (`cljsound` checks same-file and cross-file call sites when argument types are known, assumes declared parameter/return contracts, and does not run Malli at runtime).
 
 ## Development

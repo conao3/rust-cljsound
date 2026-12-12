@@ -62,7 +62,7 @@ inductive CoreExpr where
   | assumeInputs (inputs : List (Option Ty)) (body : CoreExpr)
   | checkArg (callee : String) (expected : Ty) (arg : CoreExpr)
   | contractCall (args : CoreExpr)
-  | assumeCall (callSpan : Span) (args : CoreExpr) (ret : Ty) (body : CoreExpr)
+  | assumeCall (clantic : Bool) (callSpan : Span) (args : CoreExpr) (ret : Ty) (body : CoreExpr)
   | destructMap (arg : CoreExpr)
   | seq (first rest : CoreExpr)
   | ifE (test yes no : CoreExpr)

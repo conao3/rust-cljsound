@@ -8,6 +8,8 @@ use crate::checker::generated::{
 };
 use crate::parse::{ParsedSource, clojure_parser};
 
+mod clantic;
+
 const MAX_DEPTH: usize = 48;
 const MAX_SEQUENCE: usize = 48;
 const MAX_DESTRUCTURED_BINDINGS: usize = 128;
@@ -140,6 +142,7 @@ pub fn resolve_with_contracts(
     for &form in &top_level {
         resolver.scan_defn_contract(form);
     }
+    resolver.scan_clantic_defs(&top_level);
     top_level
         .into_iter()
         .map(|form| {
@@ -161,6 +164,9 @@ struct Resolver<'a, 'w> {
     referred_all: Vec<String>,
     malli_refer_arrow: bool,
     malli_schemas: HashMap<&'a str, Node<'a>>,
+    clantic_defs: HashMap<&'a str, Option<Node<'a>>>,
+    clantic_ambiguous_aliases: HashSet<&'a str>,
+    clantic_namespace_stable: bool,
     fn_contracts: HashMap<&'a str, ContractSpec>,
     exported_contracts: HashMap<String, ContractSpec>,
 }
@@ -188,15 +194,27 @@ impl ContractSpec {
 }
 
 enum BindingFrame {
-    Let {
-        binder: Span,
-        value: Expr,
-    },
-    AssumeCall {
-        call_span: Span,
-        args: Expr,
-        ret: Ty,
-    },
+    Let { binder: Span, value: Expr },
+    AssumeCall(CallAssumption),
+}
+
+struct CallAssumption {
+    clantic: bool,
+    call_span: Span,
+    args: Expr,
+    ret: Ty,
+}
+
+impl CallAssumption {
+    fn wrap(self, body: Expr) -> Expr {
+        Expr::AssumeCall {
+            clantic: self.clantic,
+            call_span: self.call_span,
+            args: Box::new(self.args),
+            ret: self.ret,
+            body: Box::new(body),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -219,6 +237,9 @@ impl<'a, 'w> Resolver<'a, 'w> {
             referred_all: Vec::new(),
             malli_refer_arrow: false,
             malli_schemas: HashMap::new(),
+            clantic_defs: HashMap::new(),
+            clantic_ambiguous_aliases: HashSet::new(),
+            clantic_namespace_stable: false,
             fn_contracts: HashMap::new(),
             exported_contracts: HashMap::new(),
         }
@@ -329,8 +350,18 @@ impl<'a, 'w> Resolver<'a, 'w> {
                 for pair in options {
                     match self.text(pair[0]) {
                         ":as" => {
-                            if let Some(alias) = self.binding(pair[1]) {
-                                self.aliases.insert(alias, full_ns.clone());
+                            if let Some(alias) = self.symbol(pair[1]).filter(|a| !a.contains('/'))
+                                && self
+                                    .aliases
+                                    .insert(alias, full_ns.clone())
+                                    .is_some_and(|previous| previous != full_ns)
+                            {
+                                self.clantic_ambiguous_aliases.insert(alias);
+                            }
+                        }
+                        ":as-alias" => {
+                            if let Some(alias) = self.symbol(pair[1]) {
+                                self.clantic_ambiguous_aliases.insert(alias);
                             }
                         }
                         ":refer" => {
@@ -683,6 +714,13 @@ impl<'a, 'w> Resolver<'a, 'w> {
     }
 
     fn lower(&self, n: Node<'_>, env: &mut Vec<&'a str>, depth: usize) -> Expr {
+        if depth < MAX_DEPTH
+            && let Some((raw, ret)) = self.clantic_call(n, env)
+        {
+            return self
+                .clantic_assumption(n, raw, ret, env, depth)
+                .wrap(Expr::Nil);
+        }
         let expr = if depth >= MAX_DEPTH {
             unchecked("nesting-limit")
         } else if n.is_error() || n.is_missing() {
@@ -1144,9 +1182,12 @@ impl<'a, 'w> Resolver<'a, 'w> {
         node: Node<'_>,
         env: &mut Vec<&'a str>,
         depth: usize,
-    ) -> Option<(Span, Expr, Ty)> {
+    ) -> Option<CallAssumption> {
         if depth >= MAX_DEPTH || node.kind() != "list_lit" || node.has_error() {
             return None;
+        }
+        if let Some((raw, ret)) = self.clantic_call(node, env) {
+            return Some(self.clantic_assumption(node, raw, ret, env, depth));
         }
         let nodes = forms(node);
         if has_splice(&nodes) {
@@ -1158,7 +1199,29 @@ impl<'a, 'w> Resolver<'a, 'w> {
         let ac = spec.arities.get(&args.len())?.clone();
         let ret = ac.ret.clone()?;
         let checked = self.check_contract_args(name, args, &ac, env, depth + 1);
-        Some((span(node), checked, ret))
+        Some(CallAssumption {
+            clantic: false,
+            call_span: span(node),
+            args: checked,
+            ret,
+        })
+    }
+
+    fn bind_assumed_value(
+        &self,
+        node: Node<'_>,
+        frames: &mut Vec<BindingFrame>,
+        env: &mut Vec<&'a str>,
+        depth: usize,
+    ) -> Option<usize> {
+        if let Some(value) = self.clantic_value(node, env, depth) {
+            return Some(self.bind_clantic_value(value, frames, env, depth));
+        }
+        let call = self.try_lower_contract_call(node, env, depth)?;
+        let slot = env.len();
+        frames.push(BindingFrame::AssumeCall(call));
+        env.push("");
+        Some(slot)
     }
 
     fn is_contract_call_with_ret(&self, node: Node<'_>, env: &[&'a str]) -> bool {
@@ -1188,9 +1251,18 @@ impl<'a, 'w> Resolver<'a, 'w> {
         depth: usize,
         build: impl FnOnce(&[Expr]) -> Expr,
     ) -> Expr {
-        if !arg_nodes
-            .iter()
-            .any(|&node| self.is_contract_call_with_ret(node, env))
+        let clantic_values = if self.clantic_namespace_stable {
+            arg_nodes
+                .iter()
+                .map(|&node| self.clantic_value(node, env, depth))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if clantic_values.iter().all(Option::is_none)
+            && !arg_nodes
+                .iter()
+                .any(|&node| self.is_contract_call_with_ret(node, env))
         {
             let exprs: Vec<_> = arg_nodes
                 .iter()
@@ -1201,15 +1273,14 @@ impl<'a, 'w> Resolver<'a, 'w> {
         let start = env.len();
         let mut frames = Vec::with_capacity(arg_nodes.len());
         let mut slots = Vec::with_capacity(arg_nodes.len());
+        let mut clantic_values = clantic_values.into_iter();
         for &node in arg_nodes {
-            if let Some((arg_call_span, args, ret)) = self.try_lower_contract_call(node, env, depth)
-            {
+            if let Some(Some(value)) = clantic_values.next() {
+                let slot = self.bind_clantic_value(value, &mut frames, env, depth);
+                slots.push((slot, true));
+            } else if let Some(call) = self.try_lower_contract_call(node, env, depth) {
                 let slot = env.len();
-                frames.push(BindingFrame::AssumeCall {
-                    call_span: arg_call_span,
-                    args,
-                    ret,
-                });
+                frames.push(BindingFrame::AssumeCall(call));
                 env.push("");
                 slots.push((slot, true));
             } else {
@@ -1244,7 +1315,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
         pos: ThreadPos,
         env: &mut Vec<&'a str>,
         depth: usize,
-    ) -> (Expr, Option<(Span, Expr, Ty)>) {
+    ) -> (Expr, Option<CallAssumption>) {
         let acc = with_source_context(var_at(env, acc_idx), acc_contextual);
         let (head, extra): (Node<'_>, Vec<Node<'_>>) =
             if step.kind() == "list_lit" && !step.has_error() {
@@ -1357,7 +1428,12 @@ impl<'a, 'w> Resolver<'a, 'w> {
                             args: Box::new(checked.clone()),
                         }),
                     },
-                    Some((call_span, checked, ret)),
+                    Some(CallAssumption {
+                        clantic: false,
+                        call_span,
+                        args: checked,
+                        ret,
+                    }),
                 );
             }
             return (
@@ -1468,12 +1544,8 @@ impl<'a, 'w> Resolver<'a, 'w> {
         let mut frames = Vec::with_capacity(steps.len());
         let mut acc_idx = env.len();
         let mut acc_contextual;
-        if let Some((call_span, args, ret)) = self.try_lower_contract_call(init, env, depth) {
-            frames.push(BindingFrame::AssumeCall {
-                call_span,
-                args,
-                ret,
-            });
+        if let Some(call) = self.try_lower_contract_call(init, env, depth) {
+            frames.push(BindingFrame::AssumeCall(call));
             env.push("");
             acc_contextual = true;
         } else {
@@ -1492,13 +1564,9 @@ impl<'a, 'w> Resolver<'a, 'w> {
                 self.lower_threaded_step(step, acc_idx, acc_contextual, pos, env, depth);
             if i == last_i {
                 final_expr = step_expr;
-            } else if let Some((call_span, args, ret)) = contract_info {
+            } else if let Some(call) = contract_info {
                 acc_idx = env.len();
-                frames.push(BindingFrame::AssumeCall {
-                    call_span,
-                    args,
-                    ret,
-                });
+                frames.push(BindingFrame::AssumeCall(call));
                 env.push("");
                 acc_contextual = true;
             } else {
@@ -1534,12 +1602,8 @@ impl<'a, 'w> Resolver<'a, 'w> {
         let start = env.len();
         let mut frames = Vec::with_capacity(steps.len());
         let mut acc_idx = env.len();
-        if let Some((call_span, args, ret)) = self.try_lower_contract_call(init, env, depth) {
-            frames.push(BindingFrame::AssumeCall {
-                call_span,
-                args,
-                ret,
-            });
+        if let Some(call) = self.try_lower_contract_call(init, env, depth) {
+            frames.push(BindingFrame::AssumeCall(call));
             env.push("");
         } else {
             let init_expr = self.lower(init, env, depth);
@@ -1563,21 +1627,17 @@ impl<'a, 'w> Resolver<'a, 'w> {
             };
             if i == last_i {
                 final_expr = guarded;
-            } else if let Some((call_span, args, ret)) = contract_info {
-                let nullable_ret = join_ty(ret, Ty::Nil);
-                let prev_idx = acc_idx;
+            } else if let Some(mut call) = contract_info {
+                call.args = Expr::IfE {
+                    test: Box::new(Expr::SomeQ {
+                        arg: Box::new(var_at(env, acc_idx)),
+                    }),
+                    yes: Box::new(call.args),
+                    no: Box::new(Expr::Nil),
+                };
+                call.ret = join_ty(call.ret, Ty::Nil);
                 acc_idx = env.len();
-                frames.push(BindingFrame::AssumeCall {
-                    call_span,
-                    args: Expr::IfE {
-                        test: Box::new(Expr::SomeQ {
-                            arg: Box::new(var_at(env, prev_idx)),
-                        }),
-                        yes: Box::new(args),
-                        no: Box::new(Expr::Nil),
-                    },
-                    ret: nullable_ret,
-                });
+                frames.push(BindingFrame::AssumeCall(call));
                 env.push("");
             } else {
                 acc_idx = env.len();
@@ -1612,12 +1672,8 @@ impl<'a, 'w> Resolver<'a, 'w> {
         let start = env.len();
         let mut frames = Vec::with_capacity(pairs.len());
         let mut acc_idx = env.len();
-        if let Some((call_span, args, ret)) = self.try_lower_contract_call(init, env, depth) {
-            frames.push(BindingFrame::AssumeCall {
-                call_span,
-                args,
-                ret,
-            });
+        if let Some(call) = self.try_lower_contract_call(init, env, depth) {
+            frames.push(BindingFrame::AssumeCall(call));
             env.push("");
         } else {
             let init_expr = self.lower(init, env, depth);
@@ -2017,19 +2073,28 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return unchecked("invalid-binding-conditional");
         };
         let name = self.binding(*binder);
-        let contract_init = self.try_lower_contract_call(*init, env, depth);
-        let value = if contract_init.is_none() {
-            Some(self.lower(*init, env, depth))
-        } else {
-            None
-        };
         let start = env.len();
-        env.push(name.unwrap_or(""));
+        let mut frames = Vec::new();
+        let slot = if let Some(slot) = self.bind_assumed_value(*init, &mut frames, env, depth) {
+            slot
+        } else {
+            frames.push(BindingFrame::Let {
+                binder: if name.is_some() {
+                    span(*binder)
+                } else {
+                    synthetic_span()
+                },
+                value: self.lower(*init, env, depth),
+            });
+            env.push("");
+            start
+        };
+        env[slot] = name.unwrap_or("");
         let mut dest_bindings = Vec::new();
         if name.is_none() {
-            let target = var_at(env, start);
+            let target = var_at(env, slot);
             if !self.push_destructure(*binder, target, env, &mut dest_bindings, depth) {
-                env.truncate(start + 1);
+                env.truncate(slot + 1);
                 dest_bindings.clear();
                 let mut fallback_names = Vec::new();
                 if self
@@ -2052,8 +2117,8 @@ impl<'a, 'w> Resolver<'a, 'w> {
         };
         // The initializer still occupies a slot in the else branch, but its
         // name is not in scope there.
-        env.truncate(start + 1);
-        env[start] = "";
+        env.truncate(slot + 1);
+        env[slot] = "";
         let yes = fold_lets(dest_bindings, yes);
         let no = if is_when {
             Expr::Nil
@@ -2062,7 +2127,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
                 .get(1)
                 .map_or(Expr::Nil, |n| self.lower(*n, env, depth))
         };
-        env.pop();
+        env.truncate(start);
         let test = Expr::Var {
             index: 0usize.into(),
         };
@@ -2078,24 +2143,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             yes: Box::new(yes),
             no: Box::new(no),
         };
-        if let Some((call_span, args, ret)) = contract_init {
-            Expr::AssumeCall {
-                call_span,
-                args: Box::new(args),
-                ret,
-                body: Box::new(body),
-            }
-        } else {
-            Expr::LetE {
-                binder: if name.is_some() {
-                    span(*binder)
-                } else {
-                    synthetic_span()
-                },
-                value: Box::new(value.unwrap()),
-                body: Box::new(body),
-            }
-        }
+        fold_frames(frames, body)
     }
 
     fn loop_form(&self, nodes: &[Node<'_>], env: &mut Vec<&'a str>, depth: usize) -> Expr {
@@ -2178,14 +2226,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
         let start = env.len();
         let mut frames = Vec::new();
         for &[binder, init] in pairs {
-            if let Some((call_span, args, ret)) = self.try_lower_contract_call(init, env, depth) {
-                let slot = env.len();
-                frames.push(BindingFrame::AssumeCall {
-                    call_span,
-                    args,
-                    ret,
-                });
-                env.push("");
+            if let Some(slot) = self.bind_assumed_value(init, &mut frames, env, depth) {
                 let mut dest = Vec::new();
                 let before_env = env.len();
                 if !self.push_destructure(binder, var_at(env, slot), env, &mut dest, depth) {
@@ -2518,16 +2559,7 @@ fn fold_frames(frames: Vec<BindingFrame>, body: Expr) -> Expr {
                 value: Box::new(value),
                 body: Box::new(body),
             },
-            BindingFrame::AssumeCall {
-                call_span,
-                args,
-                ret,
-            } => Expr::AssumeCall {
-                call_span,
-                args: Box::new(args),
-                ret,
-                body: Box::new(body),
-            },
+            BindingFrame::AssumeCall(call) => call.wrap(body),
         })
 }
 
