@@ -121,9 +121,10 @@ jobs:
         run: |
           git fetch "$RUNNER_TEMP/release.bundle" HEAD
           git checkout --detach FETCH_HEAD
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+      - name: Add the build target
+        run: rustup target add ${{ matrix.target }}
       - name: Build release binary
         env:
           LEANFRAN_OFFLINE: "1"
@@ -186,7 +187,8 @@ jobs:
         with:
           ref: v${{ needs.check.outputs.version }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
       - uses: rust-lang/crates-io-auth-action@v1.0.6
         id: auth
       - name: Publish crate
