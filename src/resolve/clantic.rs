@@ -125,7 +125,7 @@ impl<'a> Resolver<'a, '_> {
         let [head, schema, raw] = parts.as_slice() else {
             return None;
         };
-        if has_splice(&parts) {
+        if has_conditional_child(&parts) {
             return None;
         }
         let function = self.clantic_function(*head, env)?;
@@ -230,7 +230,7 @@ impl<'a> Resolver<'a, '_> {
                 return None;
             }
             let parts = forms(node);
-            if has_splice(&parts) {
+            if has_conditional_child(&parts) {
                 return None;
             }
             let (&head, args) = parts.split_first()?;

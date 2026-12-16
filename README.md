@@ -269,7 +269,7 @@ behavior are outside the Lean proof.
 
 ## Editor integration (LSP)
 
-Run `cljsound server run-server` as an add-on alongside `clojure-lsp` for live diagnostics and type hover. Clients can override the mode with `initializationOptions.mode`.
+Run `cljsound server run-server` as an add-on alongside `clojure-lsp` for live diagnostics and type hover. Clients can override the mode with `initializationOptions.mode`. The server accepts incremental edits using UTF-16 positions and still accepts full-document updates.
 
 ### Emacs (`lsp-mode`)
 
@@ -310,6 +310,8 @@ For example, covering `conj` on vectors and sequences means `conjValue_sound` pr
 - **Definite diagnostics:** every error-level diagnostic is justified by `checkModule_definite_sound` (via `definiteFinding_sound`): each finding with a definite verdict comes from a primitive call (`inc`, numeric operators, unary `+`/`*`, wrong arity, or a Malli-checked argument) at a site whose type environment may be refined by `if`, `when`, `cond`, `and`, `or`, and `not` tests or extended by `let`. Whenever evaluation reaches that site (`Reach`, which follows the test outcome that selects a branch or operand) with the call's operands evaluated, the call fails definitely (`DefiniteFailure`): a primitive call raises a modeled type error, and a Malli-checked argument has a value outside the declared parameter type in the model (`subtyCoverage_none_sound`). Contract positions are entered under their assumptions. Malli arguments and returns match their declared types, and successful Clantic returns match the shape inferred by the resolver.
 - **Map contracts with an unknown field layout are warnings:** a Malli-checked argument compared against a map type is a definite error only when both map types have a closed or open spine with distinct keys; any other pair of map types (a duplicated key or a union tail) yields a possible type error.
 - **Lowered into the core by the Rust resolver:** map destructuring (`{:keys [...]}`, `{:ns/keys [...]}`, `{sym :kw}`, nested patterns, `:or`, `:as`), vector destructuring (`[a b & more :as v]`), `when`, `when-not`, `if-not`, `when-let`, `when-some`, `if-let`, `if-some`, `cond`, `case`, `->`, `->>`, `some->`, `some->>`, `cond->`, `cond->>`, `loop`, `defmethod`, and single-/multi-arity `defn`/`defn-`.
+
+Reader conditional branches are not selected. A form whose child count or layout depends on a reader conditional remains unchecked.
 
 ## Trusted computing base
 

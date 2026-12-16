@@ -10,7 +10,7 @@ use crate::check;
 use crate::document::{Document, Mode};
 use crate::framing;
 use crate::parse::{ParsedSource, clojure_parser};
-use crate::position::Position;
+use crate::position::{Lines, Position, Range};
 use crate::resolve::{self, ContractSpec, WorkspaceContracts};
 
 type FileContracts = (String, HashMap<String, ContractSpec>);
@@ -49,7 +49,7 @@ struct DocumentEvent<T> {
 #[derive(Deserialize)]
 struct ContentChange {
     text: String,
-    range: Option<Value>,
+    range: Option<Range>,
 }
 
 #[derive(Deserialize)]
@@ -109,7 +109,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                         json!({
                             "capabilities": {
                                 "positionEncoding": "utf-16",
-                                "textDocumentSync": {"openClose": true, "change": 1, "save": true},
+                                "textDocumentSync": {"openClose": true, "change": 2, "save": true},
                                 "hoverProvider": true
                             },
                             "serverInfo": {"name": "cljsound", "version": env!("CARGO_PKG_VERSION")}
@@ -178,20 +178,14 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                         let VersionedDocument { uri, version } = event.text_document;
                         if let Some(doc) = documents.get_mut(&uri)
                             && version > doc.version
-                            && event
-                                .content_changes
-                                .iter()
-                                .all(|change| change.range.is_none())
-                            && let Some(change) = event.content_changes.into_iter().last()
+                            && let Some(text) = apply_changes(doc.text(), event.content_changes)
                         {
-                            let changed =
-                                update_uri_contracts(&uri, &change.text, &mut file_contracts);
+                            let changed = update_uri_contracts(&uri, &text, &mut file_contracts);
                             if changed {
                                 workspace =
                                     WorkspaceContracts::from_entries(file_contracts.values());
                             }
-                            *doc =
-                                Document::check_with_contracts(change.text, version, &workspace)?;
+                            *doc = Document::check_with_contracts(text, version, &workspace)?;
                             publish(&mut output, &uri, Some(doc), mode)?;
                             if changed {
                                 republish_others(
@@ -235,6 +229,27 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
         }
     }
     Ok(state == State::Shutdown)
+}
+
+fn apply_changes(source: &str, changes: Vec<ContentChange>) -> Option<String> {
+    // Every range is relative to the result of the preceding edit. Keep all
+    // edits local until the entire notification has been validated.
+    let mut updated = None;
+    for change in changes {
+        if let Some(range) = change.range {
+            if (range.start.line, range.start.character) > (range.end.line, range.end.character) {
+                return None;
+            }
+            let text = updated.get_or_insert_with(|| source.to_owned());
+            let lines = Lines::new(text);
+            let start = lines.offset(text, range.start)?;
+            let end = lines.offset(text, range.end)?;
+            text.replace_range(start..end, &change.text);
+        } else {
+            updated = Some(change.text);
+        }
+    }
+    updated
 }
 
 fn extract_contracts(text: &str) -> Option<FileContracts> {

@@ -396,7 +396,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return;
         }
         let parts = forms(form);
-        if parts.len() != 3 {
+        if parts.len() != 3 || has_conditional_child(&parts) {
             return;
         }
         let Some(head) = self.symbol(parts[0]) else {
@@ -464,6 +464,9 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return;
         }
         let parts = forms(form);
+        if has_conditional_child(&parts) {
+            return;
+        }
         let Some((&head, rest)) = parts.split_first() else {
             return;
         };
@@ -652,7 +655,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return Some(());
         }
         let entries = forms(n);
-        if has_splice(&entries) {
+        if has_conditional_child(&entries) {
             return None;
         }
         match n.kind() {
@@ -772,7 +775,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return unchecked("unsupported-metadata");
         }
         let nodes = forms(n);
-        if has_splice(&nodes) {
+        if has_conditional_child(&nodes) {
             return unchecked("reader-conditional");
         }
         let (pairs, remainder) = nodes.as_chunks::<2>();
@@ -801,7 +804,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return unchecked("unsupported-metadata");
         }
         let items = forms(n);
-        if has_splice(&items) {
+        if has_conditional_child(&items) {
             return unchecked("reader-conditional");
         }
         if items.len() > MAX_SEQUENCE {
@@ -818,7 +821,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
 
     fn list(&self, n: Node<'_>, env: &mut Vec<&'a str>, depth: usize) -> Expr {
         let nodes = forms(n);
-        if has_splice(&nodes) {
+        if has_conditional_child(&nodes) {
             return unchecked("reader-conditional");
         }
         let Some((&head, args)) = nodes.split_first() else {
@@ -1190,7 +1193,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return Some(self.clantic_assumption(node, raw, ret, env, depth));
         }
         let nodes = forms(node);
-        if has_splice(&nodes) {
+        if has_conditional_child(&nodes) {
             return None;
         }
         let (&head, args) = nodes.split_first()?;
@@ -1229,7 +1232,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return false;
         }
         let nodes = forms(node);
-        if has_splice(&nodes) {
+        if has_conditional_child(&nodes) {
             return false;
         }
         let Some((&head, args)) = nodes.split_first() else {
@@ -1320,7 +1323,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
         let (head, extra): (Node<'_>, Vec<Node<'_>>) =
             if step.kind() == "list_lit" && !step.has_error() {
                 let parts = forms(step);
-                if has_splice(&parts) {
+                if has_conditional_child(&parts) {
                     return (
                         Expr::At {
                             span: span(step),
@@ -1807,7 +1810,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return true;
         }
         let entries = forms(pat);
-        if has_splice(&entries) {
+        if has_conditional_child(&entries) {
             return false;
         }
         match pat.kind() {
@@ -1825,7 +1828,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
                                 return false;
                             }
                             let or_entries = forms(value);
-                            if has_splice(&or_entries) {
+                            if has_conditional_child(&or_entries) {
                                 return false;
                             }
                             let (or_pairs, or_rem) = or_entries.as_chunks::<2>();
@@ -1879,7 +1882,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
                                 return false;
                             }
                             let items = forms(value);
-                            if has_splice(&items) {
+                            if has_conditional_child(&items) {
                                 return false;
                             }
                             for item in items {
@@ -2066,7 +2069,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return unchecked("invalid-binding-conditional");
         }
         let nodes = forms(bindings);
-        if has_splice(&nodes) {
+        if has_conditional_child(&nodes) {
             return unchecked("reader-conditional");
         }
         let [binder, init] = nodes.as_slice() else {
@@ -2154,7 +2157,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return unchecked("invalid-loop");
         }
         let entries = forms(bindings);
-        if has_splice(&entries) {
+        if has_conditional_child(&entries) {
             return unchecked("reader-conditional");
         }
         let (pairs, remainder) = entries.as_chunks::<2>();
@@ -2216,7 +2219,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return unchecked("invalid-let");
         }
         let entries = forms(bindings);
-        if has_splice(&entries) {
+        if has_conditional_child(&entries) {
             return unchecked("reader-conditional");
         }
         let (pairs, remainder) = entries.as_chunks::<2>();
@@ -2363,7 +2366,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
         depth: usize,
     ) -> Expr {
         let param_nodes = forms(params);
-        if has_splice(&param_nodes) {
+        if has_conditional_child(&param_nodes) {
             return unchecked("reader-conditional");
         }
         let mut fixed_params = Vec::new();
@@ -2478,7 +2481,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
         }
         let entries = forms(map_node);
         let (pairs, rem) = entries.as_chunks::<2>();
-        if !rem.is_empty() {
+        if !rem.is_empty() || has_conditional_child(&entries) {
             return None;
         }
         for &[k, v] in pairs {
@@ -2642,6 +2645,9 @@ fn schema_vector(n: Node<'_>) -> Option<Vec<Node<'_>>> {
 }
 
 fn parse_malli_fn_schema(text: &str, schema: Node<'_>) -> Option<ContractSpec> {
+    if has_reader_conditional(&[schema]) {
+        return None;
+    }
     let nodes = schema_vector(schema)?;
     let (&head, rest) = nodes.split_first()?;
     let mut spec = ContractSpec::default();
@@ -2948,8 +2954,12 @@ fn has_reader_conditional(nodes: &[Node<'_>]) -> bool {
     false
 }
 
-fn has_splice(nodes: &[Node<'_>]) -> bool {
-    nodes.iter().any(|n| n.kind() == "splicing_read_cond_lit")
+fn has_conditional_child(nodes: &[Node<'_>]) -> bool {
+    // Even non-splicing conditionals contribute no form when no feature matches.
+    // Do not assume child positions, pairing, or arity before selecting a branch.
+    nodes
+        .iter()
+        .any(|n| matches!(n.kind(), "read_cond_lit" | "splicing_read_cond_lit"))
 }
 
 fn span(n: Node<'_>) -> Span {

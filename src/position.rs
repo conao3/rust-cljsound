@@ -8,7 +8,7 @@ pub struct Position {
     pub character: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Range {
     pub start: Position,
     pub end: Position,

@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -201,6 +202,7 @@ pub fn to_sarif(diagnostics: &[FileDiagnostic]) -> Value {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
         "runs": [{
+            "columnKind": "utf16CodeUnits",
             "tool": {
                 "driver": {
                     "name": "cljsound",
@@ -215,8 +217,10 @@ pub fn to_sarif(diagnostics: &[FileDiagnostic]) -> Value {
 }
 
 pub fn normalize_path(path: &Path) -> String {
-    let raw = path.to_string_lossy().replace('\\', "/");
-    let mut trimmed = raw.as_str();
+    let raw = path.to_string_lossy();
+    #[cfg(windows)]
+    let raw = raw.replace('\\', "/");
+    let mut trimmed: &str = &raw;
     while let Some(rest) = trimmed.strip_prefix("./") {
         trimmed = rest;
     }
@@ -224,10 +228,17 @@ pub fn normalize_path(path: &Path) -> String {
 }
 
 fn sarif_uri(path: &str) -> String {
-    let encoded = path.replace('%', "%25").replace(' ', "%20");
-    if encoded.starts_with('/') {
-        format!("file://{encoded}")
+    let mut uri = if path.starts_with('/') {
+        String::from("file://")
     } else {
-        encoded
+        String::new()
+    };
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~') {
+            uri.push(char::from(byte));
+        } else {
+            write!(uri, "%{byte:02X}").expect("writing to a String cannot fail");
+        }
     }
+    uri
 }

@@ -485,3 +485,36 @@ fn check_distinguishes_clantic_decoder_success_and_failure() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[cfg(unix)]
+#[test]
+fn sarif_encodes_file_uris_and_declares_utf16_columns() {
+    let root = temp_dir("sarif-uri");
+    let name = "a#b?c% d\\é.clj";
+    let encoded_name = "a%23b%3Fc%25%20d%5C%C3%A9.clj";
+    let path = root.join(name);
+    fs::write(&path, "(do \"😀\" (inc nil))").unwrap();
+
+    for (input, absolute) in [(name, false), (path.to_str().unwrap(), true)] {
+        let out = Command::new(cljsound_bin())
+            .current_dir(&root)
+            .args(["check", input, "--mode", "standalone", "--output", "sarif"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        let sarif: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let run = &sarif["runs"][0];
+        assert_eq!(run["columnKind"], "utf16CodeUnits");
+        let location = &run["results"][0]["locations"][0]["physicalLocation"];
+        let uri = location["artifactLocation"]["uri"].as_str().unwrap();
+        if absolute {
+            assert!(uri.starts_with("file:///"), "{uri}");
+            assert!(uri.ends_with(&format!("/{encoded_name}")), "{uri}");
+        } else {
+            assert_eq!(uri, encoded_name);
+        }
+        assert_eq!(location["region"]["startColumn"], 10);
+    }
+
+    let _ = fs::remove_dir_all(&root);
+}

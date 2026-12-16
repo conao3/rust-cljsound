@@ -101,7 +101,7 @@ fn cross_file_contracts_index_workspace_and_republish_on_schema_edit() {
         "  [{:keys [line]}]\n",
         "  (inc line))\n",
     );
-    let pos_v2 = pos_v1.replace("[:line :int]", "[:line :string]");
+    let type_column = pos_v1.lines().nth(2).unwrap().find(":int").unwrap();
     let caller_src = concat!(
         "(ns app.caller (:require [app.pos :as pos]))\n",
         "(defn use-row [] (pos/row {:line 1}))\n",
@@ -118,7 +118,11 @@ fn cross_file_contracts_index_workspace_and_republish_on_schema_edit() {
         json!({"method": "initialized", "params": {}}),
         json!({"method": "textDocument/didOpen", "params": {"textDocument": {"uri": caller_uri, "version": 1, "text": caller_src}}}),
         json!({"method": "textDocument/didOpen", "params": {"textDocument": {"uri": pos_uri, "version": 1, "text": pos_v1}}}),
-        json!({"method": "textDocument/didChange", "params": {"textDocument": {"uri": pos_uri, "version": 2}, "contentChanges": [{"text": pos_v2}]}}),
+        json!({"method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": pos_uri, "version": 2},
+            "contentChanges": [edit((2, type_column), (2, type_column + 4), ":string")]
+        }}),
+        json!({"method": "textDocument/didClose", "params": {"textDocument": {"uri": pos_uri}}}),
         json!({"id": 2, "method": "shutdown"}),
         json!({"method": "exit"}),
     ]);
@@ -132,12 +136,13 @@ fn cross_file_contracts_index_workspace_and_republish_on_schema_edit() {
                 && msg["params"]["uri"] == caller_uri
         })
         .collect();
-    assert_eq!(caller_publishes.len(), 2, "{responses:?}");
+    assert_eq!(caller_publishes.len(), 3, "{responses:?}");
     assert_eq!(caller_publishes[0]["params"]["diagnostics"], json!([]));
     assert_eq!(
         caller_publishes[1]["params"]["diagnostics"][0]["code"],
         "definite-type-error"
     );
+    assert_eq!(caller_publishes[2]["params"]["diagnostics"], json!([]));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -228,4 +233,94 @@ fn workspace_folders_indexes_contracts_across_all_roots() {
     assert_eq!(diags[0]["code"], "definite-type-error");
 
     let _ = fs::remove_dir_all(&base);
+}
+
+fn edit(start: (usize, usize), end: (usize, usize), text: &str) -> Value {
+    json!({
+        "range": {
+            "start": {"line": start.0, "character": start.1},
+            "end": {"line": end.0, "character": end.1},
+        },
+        "text": text,
+    })
+}
+
+#[test]
+fn incremental_sync_uses_utf16_and_applies_edits_in_order() {
+    let uri = "file:///sample.clj";
+    let change = |version, edits: Vec<Value>| {
+        json!({"method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": uri, "version": version},
+            "contentChanges": edits,
+        }})
+    };
+    let hover = |id, line, character| {
+        json!({"id": id, "method": "textDocument/hover", "params": {
+            "textDocument": {"uri": uri},
+            "position": {"line": line, "character": character},
+        }})
+    };
+    let (exited, responses) = run(vec![
+        json!({"id": 1, "method": "initialize", "params": {"initializationOptions": {"mode": "standalone"}}}),
+        json!({"method": "textDocument/didOpen", "params": {"textDocument": {
+            "uri": uri, "version": 1, "text": "(do \"😀\" (inc \"s\"))\r\n(inc 1)\r(inc 2)\n"
+        }}}),
+        change(
+            2,
+            vec![
+                edit((0, 5), (0, 7), "é"),
+                edit((0, 13), (0, 16), "7"),
+                edit((1, 7), (2, 7), "\r\n(inc nil)"),
+            ],
+        ),
+        hover(2, 0, 8),
+        // Reject a split surrogate without keeping the first edit.
+        change(
+            3,
+            vec![edit((2, 5), (2, 8), "\"😀\""), edit((2, 7), (2, 8), "7")],
+        ),
+        change(3, vec![edit((2, 8), (2, 5), "7")]),
+        change(
+            3,
+            vec![edit((2, 0), (3, 0), "good"), edit((4, 0), (4, 0), "bad")],
+        ),
+        hover(3, 2, 0),
+        // An invalid notification did not consume the next version.
+        change(3, vec![edit((2, 5), (2, 8), "7")]),
+        change(
+            4,
+            vec![json!({"text": "(inc 7)"}), edit((0, 5), (0, 6), "nil")],
+        ),
+        json!({"id": 4, "method": "shutdown"}),
+        json!({"method": "exit"}),
+    ]);
+    assert!(exited);
+    assert_eq!(responses.len(), 8, "{responses:?}");
+    assert_eq!(
+        responses[0]["result"]["capabilities"]["textDocumentSync"]["change"],
+        2
+    );
+    assert_eq!(
+        responses[1]["params"]["diagnostics"][0]["range"]["start"],
+        json!({"line": 0, "character": 9})
+    );
+    let revised = &responses[2]["params"];
+    assert_eq!(revised["version"], 2);
+    assert_eq!(revised["diagnostics"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        revised["diagnostics"][0]["range"]["start"],
+        json!({"line": 2, "character": 0})
+    );
+    assert_eq!(responses[3]["result"]["contents"]["value"], "Int64");
+    assert_eq!(
+        responses[4]["result"]["contents"]["value"],
+        "`inc` expects Int64, got Nil"
+    );
+    assert_eq!(responses[5]["params"]["version"], 3);
+    assert_eq!(responses[5]["params"]["diagnostics"], json!([]));
+    assert_eq!(responses[6]["params"]["version"], 4);
+    assert_eq!(
+        responses[6]["params"]["diagnostics"][0]["code"],
+        "definite-type-error"
+    );
 }
