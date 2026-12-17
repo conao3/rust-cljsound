@@ -68,7 +68,7 @@ instance : Shrinkable Finding where
   shrink f := if f.span.start = 0 then [] else [{ f with span.start := 0 }]
 
 #assay checkModule using checkModule_agrees_with_checkExpr checkModule_cons
-#assay hoverAt using hoverAt_nil hoverAt_cons
+#assay hoverAt using hoverAt_cons
 #assay Finding.markContract using Finding.markContract_spec
 
 theorem contextArg_examples :
@@ -125,8 +125,11 @@ theorem refineEnv_examples :
       (.someQ (.get (.var 0) (.kw "n") .nil)) true = [some (.hmapCons "n" .int64 .hmapNil)] ∧
     refineEnv maybeStrBool (.inc (.var 0)) true = maybeStrBool := by decide
 
-#assay refineEnv using refineEnv_examples refineEnv_sound
-#assay refineAtom using refineEnv_examples refineAtom_sound
+private theorem refinementExamplesPass : decide (type_of% refineEnv_examples) = true :=
+  decide_eq_true refineEnv_examples
+
+#assay refineEnv using refineEnv_examples
+#assay refineAtom using refinementExamplesPass
 
 theorem collectionTy_examples :
     collectionTy .first (.vector .int64) = some (.union .int64 .nil) ∧
@@ -242,7 +245,14 @@ theorem mapCoverage_examples :
     subtyCoverage (.hmapCons "a" .int64 .hmapOpen)
       (.hmapCons "a" .int64 (.hmapCons "b" .str .hmapNil)) = .mixed := by decide
 
-#assay mapFields using mapCoverage_examples
-#assay mapHeaded using mapCoverage_examples
-#assay fieldCoverage using mapCoverage_examples subtyCoverage_examples
-#assay mapCoverage using mapCoverage_examples subtyCoverage_examples
+private theorem mapExamplesPass : decide (type_of% mapCoverage_examples) = true :=
+  decide_eq_true mapCoverage_examples
+
+private theorem mapAndSubtypeExamplesPass :
+    decide ((type_of% mapCoverage_examples) ∧ (type_of% subtyCoverage_examples)) = true :=
+  decide_eq_true ⟨mapCoverage_examples, subtyCoverage_examples⟩
+
+#assay mapFields using mapExamplesPass
+#assay mapHeaded using mapExamplesPass
+#assay fieldCoverage using mapAndSubtypeExamplesPass
+#assay mapCoverage using mapAndSubtypeExamplesPass

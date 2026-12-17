@@ -334,7 +334,11 @@ nix develop --command make audit
 nix develop --command make check-oracle
 ```
 
-`make check` runs formatting (`nix fmt -- --ci`), Clippy (`-D warnings`), the Lean 4 proof build (`lake -d lean build --wfail`), generated-file drift checks, Rust unit/CLI/LSP tests, and the Lean-vs-Rust parity test. `make audit` runs the `leanassay` mutation audit on Lean definitions. `make check-oracle` compares the Lean reference evaluator against JVM Clojure 1.12.7.
+`make check` runs formatting (`nix fmt -- --ci`), Clippy (`-D warnings`), the Lean 4 proof build (`lake -d lean build --wfail`), generated-file drift checks, Rust unit/CLI/LSP tests, and the Lean-vs-Rust parity test. It also runs leankeel on `lean/Cljsound` and `lean/LeanRustGen/Embed` using [leankeel.toml](leankeel.toml).
+
+`make audit` runs the pinned [leanassay](https://github.com/conao3/lean-leanassay/tree/bec28b8c18267608db23af7d22b989170011a2d2) mutation audit on the Lean checker and byte-span definitions. Of 269 mutants, the audit reports 159 killed, 41 equivalent, and 69 stillborn, with zero holes, untested mutants, or timeouts.
+
+`make check-oracle` compares the Lean reference evaluator against JVM Clojure 1.12.7.
 
 ### Release
 

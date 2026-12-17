@@ -8,8 +8,11 @@
 - Stage the generated `lean/` and `.leanfran/cache/` files with the Lean source
   changes. Run `nix develop --command cargo build --locked` to regenerate them.
 - For Rust-called generated functions, add a useful theorem and a leanassay
-  mutation audit. The current audit covers `containsByte`, which recognizes
-  exactly the offsets inside a half-open range.
+  mutation audit. The audit covers checker definitions and `containsByte`,
+  which recognizes exactly the offsets inside a half-open range.
+  The audit uses leanassay revision `bec28b8c18267608db23af7d22b989170011a2d2`.
 - Run `nix develop --command make check` and `nix build` before landing a change.
+  `make check` builds the Lean proofs with `--wfail` and runs leankeel on
+  `lean/Cljsound` and `lean/LeanRustGen/Embed` using `leankeel.toml`.
   Run `nix develop --command make audit` for Lean changes and
   `nix develop --command make check-oracle` for oracle changes.
