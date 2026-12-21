@@ -21,4 +21,4 @@ check-oracle:
 	  lake -d lean env lean --run "$(CURDIR)/tests/Oracle.lean" > "$$tmp/model"; \
 	  $(CLOJURE_ORACLE) > "$$tmp/jvm"; \
 	  diff -u "$$tmp/model" "$$tmp/jvm"; \
-	  echo "Clojure 1.12.7 and Lean agree on $$(wc -l < "$$tmp/model") cases"
+	  echo "Clojure 1.12.8 and Lean agree on $$(wc -l < "$$tmp/model") cases"

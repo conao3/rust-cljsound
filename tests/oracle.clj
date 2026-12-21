@@ -1,4 +1,4 @@
-(when-not (= "1.12.7" (clojure-version))
+(when-not (= "1.12.8" (clojure-version))
   (throw (ex-info "Unexpected Clojure version" {:actual (clojure-version)})))
 
 (def cases

@@ -301,7 +301,7 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
 
 ## Proof scope
 
-In Lean 4 ([Soundness.lean](lean/Cljsound/Soundness.lean)), the soundness theorem links the type checker ([Checker.lean](lean/Cljsound/Checker.lean)) to a reference evaluator for a pure subset of JVM Clojure 1.12.7 ([Semantics.lean](lean/Cljsound/Semantics.lean)): whenever the checker accepts an expression with inferred type `T` (assuming its free variables satisfy their declared types), evaluating it in the model terminates without a modeled type error and produces a value of type `T`.
+In Lean 4 ([Soundness.lean](lean/Cljsound/Soundness.lean)), the soundness theorem links the type checker ([Checker.lean](lean/Cljsound/Checker.lean)) to a reference evaluator for a pure subset of JVM Clojure 1.12.8 ([Semantics.lean](lean/Cljsound/Semantics.lean)): whenever the checker accepts an expression with inferred type `T` (assuming its free variables satisfy their declared types), evaluating it in the model terminates without a modeled type error and produces a value of type `T`.
 
 For example, covering `conj` on vectors and sequences means `conjValue_sound` proves that for `nil`, vectors, and sequences, the inferred type (a sequence for `nil`, or a vector/sequence with a widened union element type) always matches the model's `conj` result, so downstream checks (`first`, `count`, arithmetic) can rely on it. Unmodeled overloads such as `conj` on maps, sets, or custom collections remain unchecked rather than guessing or producing false positives. Value-dependent runtime errors (such as `Long` overflow) are distinct from type errors.
 
@@ -317,7 +317,7 @@ Reader conditional branches are not selected. A form whose child count or layout
 
 The Lean theorem applies to the formal model, not arbitrary JVM Clojure execution. End-to-end reliability also depends on:
 
-- The Lean 4 kernel and stated semantics/typing definitions. Agreement with JVM Clojure 1.12.7 is checked by 102 differential oracle tests (`make check-oracle`), not a formal proof about the JVM.
+- The Lean 4 kernel and stated semantics/typing definitions. Agreement with JVM Clojure 1.12.8 is checked by 102 differential oracle tests (`make check-oracle`), not a formal proof about the JVM.
 - Tree-sitter and `tree-sitter-clojure`, plus Rust source decoding, CST-to-AST lowering, name resolution, and source-span mapping.
 - `leanfran`'s Rust translation/runtime and Rust/C toolchains.
 - Rust CLI/SARIF/LSP orchestration (file discovery, UTF-16 position conversion, JSON-RPC framing).
@@ -338,7 +338,7 @@ nix develop --command make check-oracle
 
 `make audit` runs the pinned [leanassay](https://github.com/conao3/lean-leanassay/tree/da091b2d76c449ecb2894de1e7f9650c5a2edb0f) mutation audit on the Lean checker and byte-span definitions. Of 269 mutants, the audit reports 159 killed, 41 equivalent, and 69 stillborn, with zero holes, untested mutants, or timeouts.
 
-`make check-oracle` compares the Lean reference evaluator against JVM Clojure 1.12.7.
+`make check-oracle` compares the Lean reference evaluator against JVM Clojure 1.12.8.
 
 ### Release
 
