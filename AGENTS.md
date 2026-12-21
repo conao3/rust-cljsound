@@ -10,7 +10,7 @@
 - For Rust-called generated functions, add a useful theorem and a leanassay
   mutation audit. The audit covers checker definitions and `containsByte`,
   which recognizes exactly the offsets inside a half-open range.
-  The audit uses leanassay revision `bec28b8c18267608db23af7d22b989170011a2d2`.
+  The audit uses leanassay revision `da091b2d76c449ecb2894de1e7f9650c5a2edb0f`.
 - Run `nix develop --command make check` and `nix build` before landing a change.
   `make check` builds the Lean proofs with `--wfail` and runs leankeel on
   `lean/Cljsound` and `lean/LeanRustGen/Embed` using `leankeel.toml`.
