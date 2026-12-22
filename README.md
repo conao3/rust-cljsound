@@ -304,6 +304,8 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
 
 `cljsound content-mapper` implements the TypeScript 7.1 content mapper protocol over stdio. `tsc` and the TypeScript language server can then check npm imports, Reagent `[:> Component props ...]` elements, UIx and Helix `($ Component props ...)` elements, and JavaScript interop in `.cljs` and `.cljc` files against the `.d.ts` files in `node_modules`:
 
+![Inline TypeScript and clojure-lsp diagnostics on a ClojureScript file in Emacs](docs/assets/content-mapper-emacs.png)
+
 ```text
 $ tsc --runExternalCode --noEmit
 src/app/view.cljs(5,14): error TS2322: Type '{ onPres: number; }' is not assignable to type 'IntrinsicAttributes & ButtonProps & RefAttributes<HTMLButtonElement>'.
