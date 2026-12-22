@@ -1,0 +1,13 @@
+{
+  "name": "cljsound-content-mapper",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "typescript": {
+    "contentMapper": {
+      "exec": ["node", "./bin/cljsound-content-mapper.mjs"],
+      "compilerOptions": ["jsx"],
+      "extensions": [".cljs", ".cljc"]
+    }
+  }
+}

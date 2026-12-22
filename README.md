@@ -21,6 +21,7 @@
   <a href="#cli-and-ci-sarif--github-code-scanning">CLI & CI</a> |
   <a href="#malli-input-contracts">Malli</a> |
   <a href="#editor-integration-lsp">LSP</a> |
+  <a href="#typescript-content-mapper-clojurescript">Content Mapper</a> |
   <a href="#proof-scope">Proof Scope</a> |
   <a href="#development">Development</a>
 </p>
@@ -298,6 +299,27 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
   end,
 })
 ```
+
+## TypeScript content mapper (ClojureScript)
+
+`cljsound content-mapper` implements the TypeScript 7.1 content mapper protocol over stdio. `tsc` and the TypeScript language server can then check npm imports, Reagent `[:> Component props ...]` elements, and JavaScript interop in `.cljs` and `.cljc` files against the `.d.ts` files in `node_modules`:
+
+```text
+$ tsc --runExternalCode --noEmit
+src/app/view.cljs(5,14): error TS2322: Type '{ onPres: number; }' is not assignable to type 'IntrinsicAttributes & ButtonProps & RefAttributes<HTMLButtonElement>'.
+```
+
+Install [npm/cljsound-content-mapper](npm/cljsound-content-mapper) in the workspace, put `cljsound` on `PATH` (or set `CLJSOUND_CLI`), and list the mapper in `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": { "jsx": "react-jsx", "strict": true, "noEmit": true },
+  "contentMappers": [{ "package": "cljsound-content-mapper", "options": { "jsGlobals": true } }],
+  "include": ["src/**/*.cljs", "src/**/*.cljc"]
+}
+```
+
+`; @cljsound-ts-ignore` and `; @cljsound-ts-expect-error` suppress errors in the next form. The mapper only parses source, and its results are outside the Lean proofs. See [docs/content-mapper.md](docs/content-mapper.md) for prerequisites, options, and the projection rules.
 
 ## Proof scope
 

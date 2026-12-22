@@ -3,6 +3,7 @@ use std::{io, path::PathBuf, process::ExitCode};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use cljsound::{
     check::{self, FileDiagnostic},
+    content_mapper,
     document::Mode,
     lsp,
 };
@@ -26,6 +27,8 @@ enum Command {
         #[command(subcommand)]
         command: Server,
     },
+    /// Run the TypeScript 7.1 content mapper over stdio
+    ContentMapper,
 }
 
 #[derive(Args)]
@@ -129,6 +132,9 @@ fn run(cli: Cli) -> io::Result<bool> {
         Command::Server {
             command: Server::RunServer { mode },
         } => lsp::serve(io::stdin().lock(), io::stdout().lock(), mode),
+        Command::ContentMapper => {
+            content_mapper::serve(io::stdin().lock(), io::stdout().lock()).map(|()| true)
+        }
     }
 }
 

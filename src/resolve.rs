@@ -3048,7 +3048,7 @@ fn integer(text: &str) -> Option<i64> {
     signed.try_into().ok()
 }
 
-fn clojure_string(text: &str) -> Option<String> {
+pub(crate) fn clojure_string(text: &str) -> Option<String> {
     let mut inside = text.strip_prefix('"')?.strip_suffix('"')?.chars();
     let mut result = String::new();
     while let Some(c) = inside.next() {

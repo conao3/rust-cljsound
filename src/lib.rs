@@ -1,5 +1,6 @@
 pub mod check;
 pub mod checker;
+pub mod content_mapper;
 pub mod document;
 mod framing;
 pub mod lsp;

@@ -12,6 +12,7 @@ categories = ["development-tools", "command-line-utilities"]
 exclude = [
   "/audit/**",
   "/docs/**",
+  "/npm/**",
   "/.github/**",
   "/flake.nix",
   "/flake.lock",
