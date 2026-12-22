@@ -13,8 +13,10 @@ use crate::resolve::{self, WorkspaceContracts};
 #[derive(Clone, Copy, Debug, Default, clap::ValueEnum, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
+    /// Emit only context-proven diagnostics suitable for running alongside clojure-lsp
     #[default]
     Parallel,
+    /// Emit all diagnostics including standalone top-level literal calls
     Standalone,
 }
 
@@ -162,18 +164,22 @@ fn append_assumptions(text: &mut String, finding: &Finding) {
     }
 }
 
-fn describe_error(op: &str, expected: &Option<Ty>, actual: &Option<Ty>) -> String {
+pub fn describe_error(op: &str, expected: &Option<Ty>, actual: &Option<Ty>) -> String {
     if let Some((op, count)) = op.split_once("-arity:") {
         if op == "assoc" {
             return format!("`assoc` expects a map and a key/value pair, got {count} argument(s)");
         }
         let expected = match op {
-            "get" => "2 or 3",
-            "keyword lookup" => "1 or 2",
-            "-" | "<" | "<=" | ">" | ">=" | "==" => "at least 1",
-            _ => "1",
+            "get" => Some("2 or 3"),
+            "keyword lookup" => Some("1 or 2"),
+            "-" | "<" | "<=" | ">" | ">=" | "==" => Some("at least 1"),
+            "inc" | "some?" | "nil?" | "not" | "first" | "rest" | "next" | "count" => Some("1"),
+            _ => None,
         };
-        format!("`{op}` expects {expected} argument(s), got {count}")
+        match expected {
+            Some(expected) => format!("`{op}` expects {expected} argument(s), got {count}"),
+            None => format!("`{op}` got {count} argument(s)"),
+        }
     } else {
         format!(
             "`{op}` expects {}, got {}",
@@ -188,7 +194,7 @@ fn display_type_detail(ty: &Option<Ty>) -> String {
         .map_or_else(|| "type too large to display".into(), display_type)
 }
 
-fn display_type(ty: &Ty) -> String {
+pub fn display_type(ty: &Ty) -> String {
     match ty {
         Ty::Never => "Never".into(),
         Ty::Nil => "Nil".into(),
@@ -217,8 +223,10 @@ fn display_type(ty: &Ty) -> String {
                 .into_iter()
                 .map(|(k, v)| format!(":{k} {v}"))
                 .collect();
-            if matches!(rest, Ty::HmapOpen) {
-                parts.push("..".into());
+            match rest {
+                Ty::HmapNil => {}
+                Ty::HmapOpen => parts.push("..".into()),
+                other => parts.push(format!(".. | {}", display_type(other))),
             }
             format!("{{{}}}", parts.join(", "))
         }

@@ -518,3 +518,155 @@ fn sarif_encodes_file_uris_and_declares_utf16_columns() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn check_deduplicates_overlapping_path_arguments_and_normalizes_check_file_text() {
+    let root = temp_dir("dedup");
+    fs::create_dir_all(root.join("src/app")).unwrap();
+    fs::write(root.join("src/app/bad.cljc"), "(let [s \"bad\"] (inc s))\n").unwrap();
+
+    // Overlapping arguments `.`, `src`, `./src/app/bad.cljc` must report each diagnostic once.
+    let out = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args([
+            "check",
+            ".",
+            "src",
+            "./src/app/bad.cljc",
+            "--output",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let items: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
+    assert_eq!(items[0]["path"], "src/app/bad.cljc");
+
+    // `check-file --path ./src/app/bad.cljc` normalizes leading `./` in text mode just like `check`.
+    let check_text = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args(["check", "./src/app/bad.cljc"])
+        .output()
+        .unwrap();
+    let check_file_text = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args(["check", "check-file", "--path", "./src/app/bad.cljc"])
+        .output()
+        .unwrap();
+    assert_eq!(check_text.stdout, check_file_text.stdout);
+    assert!(
+        String::from_utf8_lossy(&check_file_text.stdout).starts_with("src/app/bad.cljc:1:"),
+        "{:?}",
+        String::from_utf8_lossy(&check_file_text.stdout)
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn check_warns_on_stderr_when_no_clj_files_exist_or_syntax_errors_occur() {
+    let empty_root = temp_dir("empty");
+    let cljs_only = temp_dir("cljs-only");
+    fs::write(cljs_only.join("app.cljs"), "(inc \"bad\")\n").unwrap();
+
+    for dir in [&empty_root, &cljs_only] {
+        let out = Command::new(cljsound_bin())
+            .current_dir(dir)
+            .args(["check", ".", "--output", "json"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(json, serde_json::json!([]));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("warning: no .clj or .cljc files found"),
+            "stderr was: {stderr}"
+        );
+    }
+
+    // File with syntax error emits warning on stderr while keeping stdout valid JSON and preserving exit code.
+    let broken_root = temp_dir("broken");
+    fs::write(broken_root.join("broken.clj"), "(defn f [x]\n  (inc x)\n").unwrap();
+    let broken_out = Command::new(cljsound_bin())
+        .current_dir(&broken_root)
+        .args(["check", "broken.clj", "--output", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(broken_out.status.code(), Some(0));
+    let json: Value = serde_json::from_slice(&broken_out.stdout).unwrap();
+    assert_eq!(json, serde_json::json!([]));
+    let stderr = String::from_utf8_lossy(&broken_out.stderr);
+    assert!(
+        stderr.contains("broken.clj: syntax error, some forms were not checked"),
+        "stderr was: {stderr}"
+    );
+
+    let _ = fs::remove_dir_all(&empty_root);
+    let _ = fs::remove_dir_all(&cljs_only);
+    let _ = fs::remove_dir_all(&broken_root);
+}
+
+#[cfg(unix)]
+#[test]
+fn check_skips_symlinks_during_directory_walk_and_rejects_special_files() {
+    use std::os::unix::fs::symlink;
+
+    let root = temp_dir("symlink-walk");
+    let external = temp_dir("symlink-target");
+    fs::write(external.join("ext.clj"), "(let [s \"bad\"] (inc s))\n").unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/ok.clj"), "(inc 1)\n").unwrap();
+    symlink(external.join("ext.clj"), root.join("src/linked.clj")).unwrap();
+    symlink(&external, root.join("src/linked_dir")).unwrap();
+
+    // Directory traversal skips symlinked files and directories (cycle-safe), while explicit file target follows metadata.
+    let walk_out = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args(["check", "src", "--output", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(walk_out.status.code(), Some(0));
+
+    let explicit_out = Command::new(cljsound_bin())
+        .current_dir(&root)
+        .args(["check", "src/linked.clj", "--output", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(explicit_out.status.code(), Some(1));
+
+    // Explicit character device (`/dev/null` on Unix) is neither a regular file nor directory -> exit 2
+    if PathBuf::from("/dev/null").exists() {
+        let special = Command::new(cljsound_bin())
+            .args(["check", "/dev/null"])
+            .output()
+            .unwrap();
+        assert_eq!(special.status.code(), Some(2));
+    }
+
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&external);
+}
+
+#[test]
+fn help_output_documents_modes_and_outputs_and_sarif_handles_windows_drives() {
+    let help = Command::new(cljsound_bin())
+        .args(["check", "--help"])
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    let text = String::from_utf8(help.stdout).unwrap();
+    assert!(text.contains("parallel"), "{text}");
+    assert!(text.contains("standalone"), "{text}");
+    assert!(text.contains("Diagnostic filtering mode"), "{text}");
+
+    assert_eq!(
+        cljsound::check::sarif_uri("C:/Users/dev/project/src/core.clj"),
+        "file:///C:/Users/dev/project/src/core.clj"
+    );
+    assert_eq!(
+        cljsound::check::sarif_uri(r"D:\work\my app\a.clj"),
+        "file:///D:/work/my%20app/a.clj"
+    );
+}

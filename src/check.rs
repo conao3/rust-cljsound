@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
@@ -43,17 +44,36 @@ pub fn collect_paths(inputs: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     } else {
         inputs
     };
-    let mut files = Vec::new();
+    let mut raw_files = Vec::new();
     for root in roots {
         let meta = fs::metadata(root).map_err(|error| io_error_with_path(root, error))?;
         if meta.is_file() {
-            files.push(root.clone());
+            raw_files.push(root.clone());
         } else if meta.is_dir() {
-            walk_dir(root, &mut files)?;
+            walk_dir(root, &mut raw_files)?;
+        } else {
+            return Err(io_error_with_path(
+                root,
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "not a regular file or directory",
+                ),
+            ));
         }
     }
-    files.sort();
-    files.dedup();
+    let mut candidates: Vec<(String, PathBuf)> = raw_files
+        .into_iter()
+        .map(|path| (normalize_path(&path), path))
+        .collect();
+    candidates.sort_by(|(a_norm, _), (b_norm, _)| a_norm.cmp(b_norm));
+    let mut seen = HashSet::new();
+    let mut files = Vec::with_capacity(candidates.len());
+    for (norm, path) in candidates {
+        let dedup_key = fs::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&norm));
+        if seen.insert(dedup_key) {
+            files.push(PathBuf::from(norm));
+        }
+    }
     Ok(files)
 }
 
@@ -87,21 +107,40 @@ fn is_clojure_source(path: &Path) -> bool {
 
 pub fn check_file(path: &Path, mode: Mode) -> io::Result<Vec<Diagnostic>> {
     let text = fs::read_to_string(path).map_err(|error| io_error_with_path(path, error))?;
+    let mut parser = clojure_parser().map_err(io::Error::other)?;
+    if let Some(parsed) = ParsedSource::parse(&mut parser, &text)
+        && parsed.root().has_error()
+    {
+        eprintln!(
+            "cljsound: warning: {}: syntax error, some forms were not checked",
+            normalize_path(path)
+        );
+    }
     let doc = Document::check(text, 0)?;
     Ok(doc.diagnostics(mode))
 }
 
 pub fn check_paths(inputs: &[PathBuf], mode: Mode) -> io::Result<Vec<FileDiagnostic>> {
     let files = collect_paths(inputs)?;
+    if files.is_empty() {
+        eprintln!("cljsound: warning: no .clj or .cljc files found");
+        return Ok(Vec::new());
+    }
     let mut sources = Vec::with_capacity(files.len());
     let mut workspace = WorkspaceContracts::new();
     let mut parser = clojure_parser().map_err(io::Error::other)?;
     for path in files {
         let text = fs::read_to_string(&path).map_err(|error| io_error_with_path(&path, error))?;
-        if let Some(parsed) = ParsedSource::parse(&mut parser, &text)
-            && let Some((ns, contracts)) = resolve::extract_namespace_contracts(&parsed)
-        {
-            workspace.merge_namespace(ns, contracts);
+        if let Some(parsed) = ParsedSource::parse(&mut parser, &text) {
+            if parsed.root().has_error() {
+                eprintln!(
+                    "cljsound: warning: {}: syntax error, some forms were not checked",
+                    normalize_path(&path)
+                );
+            }
+            if let Some((ns, contracts)) = resolve::extract_namespace_contracts(&parsed) {
+                workspace.merge_namespace(ns, contracts);
+            }
         }
         sources.push((path, text));
     }
@@ -227,7 +266,24 @@ pub fn normalize_path(path: &Path) -> String {
     trimmed.to_owned()
 }
 
-fn sarif_uri(path: &str) -> String {
+pub fn sarif_uri(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let is_win_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'/' || bytes[2] == b'\\');
+    if is_win_drive {
+        let mut uri = format!("file:///{}:", char::from(bytes[0]));
+        for &byte in &bytes[2..] {
+            let byte = if byte == b'\\' { b'/' } else { byte };
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~') {
+                uri.push(char::from(byte));
+            } else {
+                write!(uri, "%{byte:02X}").expect("writing to a String cannot fail");
+            }
+        }
+        return uri;
+    }
     let mut uri = if path.starts_with('/') {
         String::from("file://")
     } else {

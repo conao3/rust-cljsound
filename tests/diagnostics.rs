@@ -853,3 +853,65 @@ fn def_with_docstring_one_arg_def_and_octal_string_escapes_are_checked() {
         assert!(d[0].message.contains("got String"), "{:?}", d[0]);
     }
 }
+
+#[test]
+fn display_type_preserves_non_standard_map_tails_and_describe_error_aligns_with_arity_ops() {
+    use cljsound::checker::generated::CljsoundTy as Ty;
+    use cljsound::document::{describe_error, display_type};
+
+    let closed = Ty::HmapCons {
+        key: "a".into(),
+        value: Box::new(Ty::Int64),
+        rest: Box::new(Ty::HmapNil),
+    };
+    let open = Ty::HmapCons {
+        key: "a".into(),
+        value: Box::new(Ty::Int64),
+        rest: Box::new(Ty::HmapOpen),
+    };
+    let union_tail = Ty::HmapCons {
+        key: "a".into(),
+        value: Box::new(Ty::Int64),
+        rest: Box::new(Ty::Union {
+            left: Box::new(Ty::HmapNil),
+            right: Box::new(Ty::HmapCons {
+                key: "b".into(),
+                value: Box::new(Ty::Str),
+                rest: Box::new(Ty::HmapNil),
+            }),
+        }),
+    };
+    assert_eq!(display_type(&closed), "{:a Int64}");
+    assert_eq!(display_type(&open), "{:a Int64, ..}");
+    assert_eq!(
+        display_type(&union_tail),
+        "{:a Int64, .. | {:b String} | {}}"
+    );
+
+    for (op, expected_substr) in [
+        ("assoc-arity:2", "expects a map and a key/value pair, got 2"),
+        ("get-arity:1", "expects 2 or 3 argument(s), got 1"),
+        (
+            "keyword lookup-arity:3",
+            "expects 1 or 2 argument(s), got 3",
+        ),
+        ("--arity:0", "expects at least 1 argument(s), got 0"),
+        ("<-arity:0", "expects at least 1 argument(s), got 0"),
+        ("<=-arity:0", "expects at least 1 argument(s), got 0"),
+        (">-arity:0", "expects at least 1 argument(s), got 0"),
+        (">=-arity:0", "expects at least 1 argument(s), got 0"),
+        ("==-arity:0", "expects at least 1 argument(s), got 0"),
+        ("inc-arity:2", "expects 1 argument(s), got 2"),
+        ("some?-arity:0", "expects 1 argument(s), got 0"),
+        ("nil?-arity:2", "expects 1 argument(s), got 2"),
+        ("not-arity:2", "expects 1 argument(s), got 2"),
+        ("first-arity:0", "expects 1 argument(s), got 0"),
+        ("rest-arity:0", "expects 1 argument(s), got 0"),
+        ("next-arity:0", "expects 1 argument(s), got 0"),
+        ("count-arity:2", "expects 1 argument(s), got 2"),
+        ("future-op-arity:4", "`future-op` got 4 argument(s)"),
+    ] {
+        let msg = describe_error(op, &None, &None);
+        assert!(msg.contains(expected_substr), "{op} -> {msg}");
+    }
+}

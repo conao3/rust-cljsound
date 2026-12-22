@@ -38,20 +38,25 @@ struct CheckArgs {
     command: Option<CheckSubcommand>,
     /// Files or directories to check (defaults to current directory)
     paths: Vec<PathBuf>,
+    /// Diagnostic filtering mode (parallel for clojure-lsp co-existence, standalone for all checks)
     #[arg(long, value_enum, default_value = "parallel")]
     mode: Mode,
+    /// Output format for reported diagnostics
     #[arg(long, value_enum, default_value = "text")]
     output: Output,
 }
 
 #[derive(Subcommand)]
 enum CheckSubcommand {
-    /// Check a single Clojure file
+    /// Check a single Clojure file without workspace-wide contract resolution
     CheckFile {
+        /// Path to the Clojure (.clj or .cljc) file to check
         #[arg(long)]
         path: PathBuf,
+        /// Diagnostic filtering mode
         #[arg(long, value_enum, default_value = "parallel")]
         mode: Mode,
+        /// Output format for reported diagnostics
         #[arg(long, value_enum, default_value = "text")]
         output: Output,
     },
@@ -59,7 +64,9 @@ enum CheckSubcommand {
 
 #[derive(Subcommand)]
 enum Server {
+    /// Start the LSP server over stdin/stdout
     RunServer {
+        /// Initial diagnostic filtering mode (can be overridden by initializationOptions.mode)
         #[arg(long, value_enum, default_value = "parallel")]
         mode: Mode,
     },
@@ -67,8 +74,11 @@ enum Server {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Output {
+    /// Human-readable `path:line:col: severity [code]: message` lines
     Text,
+    /// Pretty-printed JSON diagnostic array
     Json,
+    /// SARIF 2.1.0 report for GitHub Code Scanning
     Sarif,
 }
 
@@ -82,7 +92,7 @@ fn run(cli: Cli) -> io::Result<bool> {
             let ok = diagnostics.iter().all(|diag| diag.severity != 1);
             match output {
                 Output::Text => {
-                    let display = path.display().to_string();
+                    let display = check::normalize_path(&path);
                     for diag in &diagnostics {
                         println!("{}", check::format_text_line(&display, diag));
                     }
