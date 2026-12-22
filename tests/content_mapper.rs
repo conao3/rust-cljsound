@@ -119,3 +119,46 @@ fn serves_a_project_over_stdio() {
     );
     mapper.finish();
 }
+
+#[test]
+fn npm_package_manifest_lists_existing_files_and_matches_root_license() {
+    use std::fs;
+    use std::path::Path;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let pkg_dir = root.join("npm/cljsound-content-mapper");
+    let pkg_json: Value =
+        serde_json::from_str(&fs::read_to_string(pkg_dir.join("package.json")).unwrap()).unwrap();
+
+    let files = pkg_json["files"]
+        .as_array()
+        .expect("package.json must declare files");
+    assert!(!files.is_empty());
+    for entry in files {
+        let rel = entry.as_str().unwrap();
+        let path = pkg_dir.join(rel);
+        assert!(
+            path.exists(),
+            "npm package file entry {rel:?} does not exist at {}",
+            path.display()
+        );
+    }
+
+    let exec = pkg_json["typescript"]["contentMapper"]["exec"]
+        .as_array()
+        .unwrap();
+    let script_rel = exec[1].as_str().unwrap();
+    let script_path = pkg_dir.join(script_rel);
+    assert!(script_path.is_file(), "missing launcher {script_rel}");
+    let script = fs::read_to_string(&script_path).unwrap();
+    for sig in ["SIGINT", "SIGTERM", "SIGHUP"] {
+        assert!(script.contains(sig), "launcher must forward {sig}");
+    }
+
+    let root_license = fs::read(root.join("LICENSE")).unwrap();
+    let npm_license = fs::read(pkg_dir.join("LICENSE")).unwrap();
+    assert_eq!(
+        root_license, npm_license,
+        "npm LICENSE must match root LICENSE"
+    );
+}

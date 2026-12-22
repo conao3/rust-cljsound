@@ -6,11 +6,11 @@ branding:
 
 inputs:
   version:
-    description: Release tag to install (for example v0.2.0 or latest)
+    description: Release tag to install (for example v0.5.0 or latest)
     required: false
     default: latest
   paths:
-    description: Space-separated files or directories to check
+    description: Space- or newline-separated files or directories to check
     required: false
     default: .
   mode:
@@ -22,7 +22,10 @@ inputs:
     required: false
     default: text
   sarif-file:
-    description: Optional file path to write output (for example cljsound.sarif)
+    description: >-
+      Optional file path to write output (for example cljsound.sarif). Because
+      this step exits non-zero when definite type errors are found, add
+      `if: always()` to any subsequent `upload-sarif` step.
     required: false
     default: ""
 
@@ -47,8 +50,12 @@ runs:
         esac
         if [[ "$CLJSOUND_VERSION" == "latest" ]]; then
           base_url="https://github.com/conao3/rust-cljsound/releases/latest/download"
+        elif [[ "$CLJSOUND_VERSION" =~ ^[vV]?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+          tag="v${BASH_REMATCH[1]}"
+          base_url="https://github.com/conao3/rust-cljsound/releases/download/${tag}"
         else
-          base_url="https://github.com/conao3/rust-cljsound/releases/download/${CLJSOUND_VERSION}"
+          echo "::error::Invalid cljsound version '${CLJSOUND_VERSION}'; expected 'latest' or a semantic version tag such as 'v0.5.0'"
+          exit 1
         fi
         archive="cljsound-${target}.tar.gz"
         workdir="${RUNNER_TEMP}/cljsound-download"
@@ -58,7 +65,7 @@ runs:
         curl -fsSL "${base_url}/SHA256SUMS" -o "${workdir}/SHA256SUMS"
         (
           cd "$workdir"
-          grep "  ${archive}\$" SHA256SUMS > archive.sha256
+          awk -v f="$archive" '$2 == f || $2 == ("*" f) { print; found=1 } END { if (!found) exit 1 }' SHA256SUMS > archive.sha256
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum -c archive.sha256
           else
@@ -78,10 +85,18 @@ runs:
         CLJSOUND_SARIF_FILE: ${{ inputs.sarif-file }}
       run: |
         set -euo pipefail
-        read -ra check_paths <<< "$CLJSOUND_PATHS"
+        check_paths=()
+        for p in $(printf '%s' "$CLJSOUND_PATHS" | tr '\r\n' '  '); do
+          if [[ -n "$p" ]]; then
+            check_paths+=("$p")
+          fi
+        done
+        if [[ "${#check_paths[@]}" -eq 0 ]]; then
+          check_paths=(".")
+        fi
         if [[ -n "$CLJSOUND_SARIF_FILE" ]]; then
           mkdir -p "$(dirname "$CLJSOUND_SARIF_FILE")"
-          cljsound check "${check_paths[@]}" --mode "$CLJSOUND_MODE" --output "$CLJSOUND_OUTPUT" > "$CLJSOUND_SARIF_FILE"
+          cljsound check --mode "$CLJSOUND_MODE" --output "$CLJSOUND_OUTPUT" -- "${check_paths[@]}" > "$CLJSOUND_SARIF_FILE"
         else
-          cljsound check "${check_paths[@]}" --mode "$CLJSOUND_MODE" --output "$CLJSOUND_OUTPUT"
+          cljsound check --mode "$CLJSOUND_MODE" --output "$CLJSOUND_OUTPUT" -- "${check_paths[@]}"
         fi

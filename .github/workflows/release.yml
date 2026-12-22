@@ -88,9 +88,8 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Verify npm package
         run: |
-          cp LICENSE npm/cljsound-content-mapper/LICENSE
+          cmp -s LICENSE npm/cljsound-content-mapper/LICENSE
           (cd npm/cljsound-content-mapper && npm publish --dry-run --access public --ignore-scripts)
-          rm -f npm/cljsound-content-mapper/LICENSE
       - name: Bundle the version commit
         run: git bundle create "$RUNNER_TEMP/release.bundle" "$GITHUB_SHA..HEAD"
       - uses: actions/upload-artifact@v7.0.2
@@ -140,6 +139,11 @@ jobs:
           LEANFRAN_OFFLINE: "1"
           TARGET: ${{ matrix.target }}
         run: cargo build --locked --release --target "$TARGET"
+      - name: Smoke test release binary
+        if: matrix.target != 'x86_64-apple-darwin'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: "./target/$TARGET/release/$CRATE" --version
       - name: Archive binary
         env:
           TARGET: ${{ matrix.target }}
