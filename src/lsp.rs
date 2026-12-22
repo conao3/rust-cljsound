@@ -16,6 +16,10 @@ use crate::resolve::{self, ContractSpec, WorkspaceContracts};
 
 type FileContracts = (String, HashMap<String, ContractSpec>);
 
+const MAX_INDEXED_FILES: usize = 2_000;
+const MAX_INDEXED_FILE_BYTES: u64 = 4 * 1024 * 1024;
+const LOG_WARNING: u8 = 2;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
     Starting,
@@ -80,27 +84,58 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                 continue;
             }
         };
-        let id = message.get("id");
-        let params = || message.get("params").cloned().unwrap_or(Value::Null);
-        let method = message
-            .get("method")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let Some(object) = message.as_object() else {
+            framing::write(
+                &mut output,
+                &failure(&Value::Null, -32600, "Invalid Request"),
+            )?;
+            continue;
+        };
+        let id = object.get("id");
+        let params = || object.get("params").cloned().unwrap_or(Value::Null);
+        let method_opt = object.get("method");
+        let method = match method_opt {
+            Some(Value::String(m)) => m.as_str(),
+            None if id.is_some() => {
+                // Ignore client responses to server-originated requests.
+                continue;
+            }
+            _ => {
+                let err_id = id.unwrap_or(&Value::Null);
+                framing::write(&mut output, &failure(err_id, -32600, "Invalid Request"))?;
+                continue;
+            }
+        };
         if method == "exit" && id.is_none() {
             return Ok(state == State::Shutdown);
         }
         if let Some(id) = id {
             let response = match (state, method) {
                 (State::Starting, "initialize") => {
-                    if let Some(option) = message.pointer("/params/initializationOptions/mode")
-                        && let Ok(new_mode) = serde_json::from_value(option.clone())
-                    {
-                        mode = new_mode;
+                    if let Some(option) = message.pointer("/params/initializationOptions/mode") {
+                        match serde_json::from_value(option.clone()) {
+                            Ok(new_mode) => mode = new_mode,
+                            Err(_) => {
+                                log_message(
+                                    &mut output,
+                                    LOG_WARNING,
+                                    &format!(
+                                        "cljsound: invalid initializationOptions.mode {option}; expected \"parallel\" or \"standalone\", keeping default mode"
+                                    ),
+                                )?;
+                            }
+                        }
                     }
                     let roots = workspace_roots(&message);
                     if !roots.is_empty() {
+                        let mut remaining_budget = MAX_INDEXED_FILES;
                         for root in &roots {
-                            index_workspace_root(root, &mut file_contracts);
+                            index_workspace_root(
+                                root,
+                                &mut file_contracts,
+                                &mut remaining_budget,
+                                &mut output,
+                            )?;
                         }
                         workspace = WorkspaceContracts::from_entries(file_contracts.values());
                     }
@@ -152,13 +187,24 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                         if changed {
                             workspace = WorkspaceContracts::from_entries(file_contracts.values());
                         }
-                        let checked = Document::check_with_contracts(
+                        match Document::check_with_contracts(
                             doc.text,
                             doc.document.version,
                             &workspace,
-                        )?;
-                        publish(&mut output, &uri, Some(&checked), mode)?;
-                        documents.insert(uri.clone(), checked);
+                        ) {
+                            Ok(checked) => {
+                                publish(&mut output, &uri, Some(&checked), mode)?;
+                                documents.insert(uri.clone(), checked);
+                            }
+                            Err(err) => {
+                                log_message(
+                                    &mut output,
+                                    LOG_WARNING,
+                                    &format!("cljsound: failed to check {uri}: {err}"),
+                                )?;
+                                publish(&mut output, &uri, None, mode)?;
+                            }
+                        }
                         if changed {
                             republish_others(&mut documents, &uri, &workspace, &mut output, mode)?;
                         }
@@ -167,25 +213,57 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                 "textDocument/didChange" => {
                     if let Ok(event) = serde_json::from_value::<DidChange>(params()) {
                         let VersionedDocument { uri, version } = event.text_document;
-                        if let Some(doc) = documents.get_mut(&uri)
-                            && version > doc.version
-                            && let Some(text) = apply_changes(doc.text(), event.content_changes)
-                        {
-                            let changed = update_uri_contracts(&uri, &text, &mut file_contracts);
-                            if changed {
-                                workspace =
-                                    WorkspaceContracts::from_entries(file_contracts.values());
-                            }
-                            *doc = Document::check_with_contracts(text, version, &workspace)?;
-                            publish(&mut output, &uri, Some(doc), mode)?;
-                            if changed {
-                                republish_others(
-                                    &mut documents,
-                                    &uri,
-                                    &workspace,
+                        if let Some(doc) = documents.get_mut(&uri) {
+                            if version <= doc.version {
+                                log_message(
                                     &mut output,
-                                    mode,
+                                    LOG_WARNING,
+                                    &format!(
+                                        "cljsound: ignoring out-of-order didChange for {uri} (version {version} <= {})",
+                                        doc.version
+                                    ),
                                 )?;
+                            } else if let Some(text) =
+                                apply_changes(doc.text(), event.content_changes)
+                            {
+                                let changed =
+                                    update_uri_contracts(&uri, &text, &mut file_contracts);
+                                if changed {
+                                    workspace =
+                                        WorkspaceContracts::from_entries(file_contracts.values());
+                                }
+                                match Document::check_with_contracts(text, version, &workspace) {
+                                    Ok(checked) => {
+                                        *doc = checked;
+                                        publish(&mut output, &uri, Some(doc), mode)?;
+                                    }
+                                    Err(err) => {
+                                        log_message(
+                                            &mut output,
+                                            LOG_WARNING,
+                                            &format!("cljsound: failed to check {uri}: {err}"),
+                                        )?;
+                                        publish(&mut output, &uri, None, mode)?;
+                                    }
+                                }
+                                if changed {
+                                    republish_others(
+                                        &mut documents,
+                                        &uri,
+                                        &workspace,
+                                        &mut output,
+                                        mode,
+                                    )?;
+                                }
+                            } else {
+                                log_message(
+                                    &mut output,
+                                    LOG_WARNING,
+                                    &format!(
+                                        "cljsound: rejected invalid didChange range for {uri} at version {version}; clearing stale diagnostics"
+                                    ),
+                                )?;
+                                publish(&mut output, &uri, None, mode)?;
                             }
                         }
                     }
@@ -223,6 +301,9 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
 }
 
 fn apply_changes(source: &str, changes: Vec<ContentChange>) -> Option<String> {
+    if changes.is_empty() {
+        return Some(source.to_owned());
+    }
     // Every range is relative to the result of the preceding edit. Keep all
     // edits local until the entire notification has been validated.
     let mut updated = None;
@@ -310,8 +391,19 @@ fn republish_others(
         if let Some(doc) = documents.get_mut(&uri) {
             let text = doc.text().to_owned();
             let version = doc.version;
-            *doc = Document::check_with_contracts(text, version, workspace)?;
-            publish(output, &uri, Some(doc), mode)?;
+            match Document::check_with_contracts(text, version, workspace) {
+                Ok(checked) => {
+                    *doc = checked;
+                    publish(output, &uri, Some(doc), mode)?;
+                }
+                Err(err) => {
+                    log_message(
+                        output,
+                        LOG_WARNING,
+                        &format!("cljsound: failed to recheck {uri}: {err}"),
+                    )?;
+                }
+            }
         }
     }
     Ok(())
@@ -340,23 +432,57 @@ fn workspace_roots(message: &Value) -> Vec<PathBuf> {
     roots
 }
 
-fn index_workspace_root(root: &Path, file_contracts: &mut HashMap<String, FileContracts>) {
+fn index_workspace_root(
+    root: &Path,
+    file_contracts: &mut HashMap<String, FileContracts>,
+    remaining_budget: &mut usize,
+    output: &mut impl Write,
+) -> io::Result<()> {
     let Ok(files) = check::collect_paths(&[root.to_path_buf()]) else {
-        return;
+        return Ok(());
     };
     let Ok(mut parser) = clojure_parser() else {
-        return;
+        return Ok(());
     };
-    for path in files {
-        let Ok(text) = fs::read_to_string(&path) else {
+    for (idx, path) in files.iter().enumerate() {
+        if *remaining_budget == 0 {
+            let skipped = files.len() - idx;
+            log_message(
+                output,
+                LOG_WARNING,
+                &format!(
+                    "cljsound: workspace index limit ({MAX_INDEXED_FILES} files) reached in {}; skipped {skipped} file(s)",
+                    root.display()
+                ),
+            )?;
+            break;
+        }
+        if let Ok(meta) = fs::metadata(path)
+            && meta.len() > MAX_INDEXED_FILE_BYTES
+        {
+            log_message(
+                output,
+                LOG_WARNING,
+                &format!(
+                    "cljsound: skipping {} during workspace indexing ({} bytes exceeds {} MiB limit)",
+                    path.display(),
+                    meta.len(),
+                    MAX_INDEXED_FILE_BYTES / (1024 * 1024)
+                ),
+            )?;
+            continue;
+        }
+        *remaining_budget -= 1;
+        let Ok(text) = fs::read_to_string(path) else {
             continue;
         };
         if let Some(parsed) = ParsedSource::parse(&mut parser, &text)
             && let Some(entry) = resolve::extract_namespace_contracts(&parsed)
         {
-            file_contracts.insert(path_key(&path), entry);
+            file_contracts.insert(path_key(path), entry);
         }
     }
+    Ok(())
 }
 
 fn canonical_uri_key(uri: &str) -> String {
@@ -462,6 +588,17 @@ fn publish(
     framing::write(
         output,
         &json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": params}),
+    )
+}
+
+fn log_message(output: &mut impl Write, level: u8, message: &str) -> io::Result<()> {
+    framing::write(
+        output,
+        &json!({
+            "jsonrpc": "2.0",
+            "method": "window/logMessage",
+            "params": {"type": level, "message": message}
+        }),
     )
 }
 

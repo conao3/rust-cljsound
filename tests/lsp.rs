@@ -59,7 +59,7 @@ fn lifecycle_publishes_only_current_version_and_clears_on_close() {
         json!({"method": "exit"}),
     ]);
     assert!(exited);
-    assert_eq!(responses.len(), 8);
+    assert_eq!(responses.len(), 9);
     assert_eq!(responses[0]["error"]["code"], -32002);
     assert_eq!(
         responses[1]["result"]["capabilities"]["positionEncoding"],
@@ -76,13 +76,15 @@ fn lifecycle_publishes_only_current_version_and_clears_on_close() {
     );
     assert_eq!(responses[3]["params"]["version"], 2);
     assert_eq!(responses[3]["params"]["diagnostics"], json!([]));
-    assert_eq!(responses[4]["result"]["contents"]["value"], "Int64");
+    assert_eq!(responses[4]["method"], "window/logMessage");
+    assert_eq!(responses[4]["params"]["type"], 2);
+    assert_eq!(responses[5]["result"]["contents"]["value"], "Int64");
     assert_eq!(
-        responses[5]["params"],
+        responses[6]["params"],
         json!({"uri": uri, "diagnostics": []})
     );
-    assert!(responses[6]["result"].is_null());
     assert!(responses[7]["result"].is_null());
+    assert!(responses[8]["result"].is_null());
 }
 
 #[test]
@@ -295,7 +297,7 @@ fn incremental_sync_uses_utf16_and_applies_edits_in_order() {
         json!({"method": "exit"}),
     ]);
     assert!(exited);
-    assert_eq!(responses.len(), 8, "{responses:?}");
+    assert_eq!(responses.len(), 14, "{responses:?}");
     assert_eq!(
         responses[0]["result"]["capabilities"]["textDocumentSync"]["change"],
         2
@@ -312,17 +314,26 @@ fn incremental_sync_uses_utf16_and_applies_edits_in_order() {
         json!({"line": 2, "character": 0})
     );
     assert_eq!(responses[3]["result"]["contents"]["value"], "Int64");
+    for offset in [4, 6, 8] {
+        assert_eq!(responses[offset]["method"], "window/logMessage");
+        assert_eq!(responses[offset]["params"]["type"], 2);
+        assert_eq!(
+            responses[offset + 1]["params"],
+            json!({"uri": uri, "diagnostics": []})
+        );
+    }
     assert_eq!(
-        responses[4]["result"]["contents"]["value"],
+        responses[10]["result"]["contents"]["value"],
         "`inc` expects Int64, got Nil"
     );
-    assert_eq!(responses[5]["params"]["version"], 3);
-    assert_eq!(responses[5]["params"]["diagnostics"], json!([]));
-    assert_eq!(responses[6]["params"]["version"], 4);
+    assert_eq!(responses[11]["params"]["version"], 3);
+    assert_eq!(responses[11]["params"]["diagnostics"], json!([]));
+    assert_eq!(responses[12]["params"]["version"], 4);
     assert_eq!(
-        responses[6]["params"]["diagnostics"][0]["code"],
+        responses[12]["params"]["diagnostics"][0]["code"],
         "definite-type-error"
     );
+    assert!(responses[13]["result"].is_null());
 }
 
 #[cfg(unix)]
@@ -537,4 +548,129 @@ fn uri_to_path_handles_localhost_rejects_relative_and_validates_percent_encoding
             "expected None for {invalid}"
         );
     }
+}
+
+#[test]
+fn protocol_handles_invalid_init_mode_empty_changes_client_responses_and_non_object_json() {
+    let uri = "file:///proto.clj";
+    let (exited, responses) = run(vec![
+        // Non-object JSON and batch arrays must return -32600 Invalid Request
+        json!([{"id": 99, "method": "initialize"}]),
+        json!(42),
+        // Invalid initializationOptions.mode logs a warning and keeps default (parallel)
+        json!({"id": 1, "method": "initialize", "params": {"initializationOptions": {"mode": "strict"}}}),
+        // Client response (has id, no method) must be ignored without -32601
+        json!({"jsonrpc": "2.0", "id": 77, "result": null}),
+        // Object without string method and without id must return -32600
+        json!({"jsonrpc": "2.0"}),
+        json!({"method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": uri, "version": 1, "text": "(let [s \"bad\"] (inc s))"}
+        }}),
+        // Empty contentChanges advances document version
+        json!({"method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": []
+        }}),
+        // Now version 2 is rejected as out-of-order because empty contentChanges advanced version to 2
+        json!({"method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"text": "(inc 1)"}]
+        }}),
+        // Invalid range edit clears stale diagnostics and logs warning
+        json!({"method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": uri, "version": 3},
+            "contentChanges": [edit((0, 5), (0, 2), "x")]
+        }}),
+        json!({"id": 2, "method": "shutdown"}),
+        json!({"method": "exit"}),
+    ]);
+    assert!(exited);
+    // 0: batch array -> -32600
+    assert_eq!(responses[0]["error"]["code"], -32600);
+    // 1: number 42 -> -32600
+    assert_eq!(responses[1]["error"]["code"], -32600);
+    // 2: logMessage warning for invalid initializationOptions.mode
+    assert_eq!(responses[2]["method"], "window/logMessage");
+    assert_eq!(responses[2]["params"]["type"], 2);
+    assert!(
+        responses[2]["params"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("initializationOptions.mode"),
+        "{:?}",
+        responses[2]
+    );
+    // 3: initialize response
+    assert_eq!(responses[3]["id"], 1);
+    // Client response id=77 produced NO response; next is {"jsonrpc": "2.0"} -> -32600
+    assert_eq!(responses[4]["error"]["code"], -32600);
+    // 5: didOpen v1 publishDiagnostics (1 error in parallel mode because let-bound contextual)
+    assert_eq!(responses[5]["params"]["version"], 1);
+    assert_eq!(
+        responses[5]["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    // 6: empty contentChanges v2 publishDiagnostics
+    assert_eq!(responses[6]["params"]["version"], 2);
+    assert_eq!(
+        responses[6]["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    // 7: duplicate v2 rejected with logMessage warning
+    assert_eq!(responses[7]["method"], "window/logMessage");
+    assert!(
+        responses[7]["params"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("out-of-order")
+    );
+    // 8 & 9: invalid edit range -> logMessage warning + empty diagnostics published
+    assert_eq!(responses[8]["method"], "window/logMessage");
+    assert_eq!(
+        responses[9]["params"],
+        json!({"uri": uri, "diagnostics": []})
+    );
+    // 10: shutdown response
+    assert_eq!(responses[10]["id"], 2);
+}
+
+#[test]
+fn workspace_indexing_skips_oversized_files_with_warning() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("cljsound-lsp-bigfile-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+
+    let oversized = dir.join("src/huge.clj");
+    let mut content = String::from(
+        "(ns app.huge)\n(defn big {:malli/schema [:=> [:cat :int] :int]} [x] (inc x))\n;; ",
+    );
+    content.push_str(&"a".repeat(4 * 1024 * 1024 + 64));
+    fs::write(&oversized, content).unwrap();
+
+    let root_uri = format!("file://{}", dir.display());
+    let (exited, responses) = run(vec![
+        json!({"id": 1, "method": "initialize", "params": {"rootUri": root_uri}}),
+        json!({"id": 2, "method": "shutdown"}),
+        json!({"method": "exit"}),
+    ]);
+    assert!(exited);
+    let logs: Vec<_> = responses
+        .iter()
+        .filter(|m| m.get("method").and_then(Value::as_str) == Some("window/logMessage"))
+        .collect();
+    assert_eq!(logs.len(), 1, "{responses:?}");
+    assert!(
+        logs[0]["params"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("exceeds 4 MiB limit")
+    );
+    let _ = fs::remove_dir_all(&dir);
 }
