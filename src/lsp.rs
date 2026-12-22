@@ -1,7 +1,8 @@
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -147,29 +148,19 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                     {
                         let doc = event.text_document;
                         let uri = doc.document.uri;
-                        if let Entry::Vacant(slot) = documents.entry(uri.clone()) {
-                            let changed =
-                                update_uri_contracts(&uri, &doc.text, &mut file_contracts);
-                            if changed {
-                                workspace =
-                                    WorkspaceContracts::from_entries(file_contracts.values());
-                            }
-                            let checked = Document::check_with_contracts(
-                                doc.text,
-                                doc.document.version,
-                                &workspace,
-                            )?;
-                            publish(&mut output, slot.key(), Some(&checked), mode)?;
-                            slot.insert(checked);
-                            if changed {
-                                republish_others(
-                                    &mut documents,
-                                    &uri,
-                                    &workspace,
-                                    &mut output,
-                                    mode,
-                                )?;
-                            }
+                        let changed = update_uri_contracts(&uri, &doc.text, &mut file_contracts);
+                        if changed {
+                            workspace = WorkspaceContracts::from_entries(file_contracts.values());
+                        }
+                        let checked = Document::check_with_contracts(
+                            doc.text,
+                            doc.document.version,
+                            &workspace,
+                        )?;
+                        publish(&mut output, &uri, Some(&checked), mode)?;
+                        documents.insert(uri.clone(), checked);
+                        if changed {
+                            republish_others(&mut documents, &uri, &workspace, &mut output, mode)?;
                         }
                     }
                 }
@@ -375,32 +366,85 @@ fn canonical_uri_key(uri: &str) -> String {
 }
 
 fn path_key(path: &Path) -> String {
-    fs::canonicalize(path)
-        .unwrap_or_else(|_| path.to_path_buf())
+    canonicalize_existing_ancestor(path)
         .to_string_lossy()
         .into_owned()
 }
 
-fn uri_to_path(uri: &str) -> Option<PathBuf> {
+fn canonicalize_existing_ancestor(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !normalized.pop() {
+                    normalized.push(comp.as_os_str());
+                }
+            }
+            _ => normalized.push(comp.as_os_str()),
+        }
+    }
+    let mut cur = normalized.as_path();
+    let mut tail: Vec<OsString> = Vec::new();
+    loop {
+        if let Ok(canon) = fs::canonicalize(cur) {
+            let mut result = canon;
+            for part in tail.into_iter().rev() {
+                result.push(part);
+            }
+            return result;
+        }
+        let Some(name) = cur.file_name() else {
+            return normalized;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = cur.parent() else {
+            return normalized;
+        };
+        cur = parent;
+    }
+}
+
+pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
-    let mut bytes = Vec::with_capacity(rest.len());
-    let raw = rest.as_bytes();
+    let path_part = if let Some(after_localhost) = rest.strip_prefix("localhost/") {
+        format!("/{after_localhost}")
+    } else if rest.starts_with('/') {
+        rest.to_owned()
+    } else {
+        return None;
+    };
+    let mut bytes = Vec::with_capacity(path_part.len());
+    let raw = path_part.as_bytes();
     let mut i = 0;
     while i < raw.len() {
-        if raw[i] == b'%'
-            && i + 2 < raw.len()
-            && let Ok(hex) = std::str::from_utf8(&raw[i + 1..i + 3])
-            && let Ok(byte) = u8::from_str_radix(hex, 16)
-        {
+        if raw[i] == b'%' {
+            let hex = raw.get(i + 1..i + 3)?;
+            let hex_str = std::str::from_utf8(hex).ok()?;
+            let byte = u8::from_str_radix(hex_str, 16).ok()?;
+            if byte == 0 {
+                return None;
+            }
             bytes.push(byte);
             i += 3;
-            continue;
+        } else {
+            bytes.push(raw[i]);
+            i += 1;
         }
-        bytes.push(raw[i]);
-        i += 1;
     }
     let decoded = String::from_utf8(bytes).ok()?;
-    Some(PathBuf::from(decoded))
+    #[cfg(windows)]
+    let decoded = if decoded.len() >= 3
+        && decoded.as_bytes()[0] == b'/'
+        && decoded.as_bytes()[1].is_ascii_alphabetic()
+        && decoded.as_bytes()[2] == b':'
+    {
+        decoded[1..].to_owned()
+    } else {
+        decoded
+    };
+    let path = PathBuf::from(decoded);
+    path.is_absolute().then_some(path)
 }
 
 fn publish(

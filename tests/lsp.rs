@@ -324,3 +324,217 @@ fn incremental_sync_uses_utf16_and_applies_edits_in_order() {
         "definite-type-error"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn unsaved_buffer_under_symlinked_dir_preserves_contracts_across_save_and_close() {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    let base = std::env::temp_dir().join(format!("cljsound-lsp-symlink-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let real_dir = base.join("real/src/app");
+    fs::create_dir_all(&real_dir).unwrap();
+    let link_root = base.join("link");
+    symlink(base.join("real"), &link_root).unwrap();
+
+    let unsaved_link_path = link_root.join("src/app/pos.clj");
+    let caller_link_path = link_root.join("src/app/caller.clj");
+    let caller_src = concat!(
+        "(ns app.caller (:require [app.pos :as pos]))\n",
+        "(defn check-call [] (pos/row {:line 1}))\n",
+    );
+    fs::write(&caller_link_path, caller_src).unwrap();
+
+    let pos_int = concat!(
+        "(ns app.pos)\n",
+        "(defn row {:malli/schema [:=> [:cat [:map {:closed true} [:line :int]]] :int]}\n",
+        "  [{:keys [line]}] (inc line))\n",
+    );
+    let pos_str = concat!(
+        "(ns app.pos)\n",
+        "(defn row {:malli/schema [:=> [:cat [:map {:closed true} [:line :string]]] :string]}\n",
+        "  [{:keys [line]}] line)\n",
+    );
+
+    let root_uri = format!("file://{}", link_root.display());
+    let pos_uri = format!("file://{}", unsaved_link_path.display());
+    let caller_uri = format!("file://{}", caller_link_path.display());
+
+    // Simulate saving the unsaved buffer before didChange/didClose:
+    // Because `run` feeds all messages in one batch, verify two sessions:
+    // (1) open unsaved -> file created on disk -> didChange -> didClose.
+    // To interleave disk write between didOpen and didChange, drive `lsp::serve` over a pipe.
+    use std::io::{BufReader, Write};
+    let (server_reader, mut client_writer) = std::io::pipe().unwrap();
+    let (client_reader, mut server_writer) = std::io::pipe().unwrap();
+    let handle = std::thread::spawn(move || {
+        lsp::serve(
+            BufReader::new(server_reader),
+            &mut server_writer,
+            Mode::Parallel,
+        )
+        .unwrap()
+    });
+
+    let mut reader = BufReader::new(client_reader);
+    let mut send = |msg: Value| {
+        let framed = frame(&msg.to_string());
+        client_writer.write_all(framed.as_bytes()).unwrap();
+        client_writer.flush().unwrap();
+    };
+    let recv = |reader: &mut BufReader<_>| -> Value {
+        let mut header = String::new();
+        reader.read_line(&mut header).unwrap();
+        let size: usize = header
+            .strip_prefix("Content-Length: ")
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        header.clear();
+        reader.read_line(&mut header).unwrap();
+        let mut body = vec![0; size];
+        reader.read_exact(&mut body).unwrap();
+        serde_json::from_slice(&body).unwrap()
+    };
+
+    send(json!({"id": 1, "method": "initialize", "params": {"rootUri": root_uri}}));
+    let init_resp = recv(&mut reader);
+    assert_eq!(init_resp["id"], 1);
+
+    send(json!({"method": "textDocument/didOpen", "params": {
+        "textDocument": {"uri": caller_uri, "version": 1, "text": caller_src}
+    }}));
+    let d1 = recv(&mut reader);
+    assert_eq!(d1["params"]["uri"], caller_uri);
+    assert_eq!(d1["params"]["diagnostics"], json!([]));
+
+    // Open unsaved pos.clj (does not exist on disk yet) with :string contract -> caller gets error
+    send(json!({"method": "textDocument/didOpen", "params": {
+        "textDocument": {"uri": pos_uri, "version": 1, "text": pos_str}
+    }}));
+    let p1 = recv(&mut reader);
+    let p2 = recv(&mut reader);
+    let caller_diag = [&p1, &p2]
+        .into_iter()
+        .find(|m| m["params"]["uri"] == caller_uri)
+        .unwrap();
+    assert_eq!(
+        caller_diag["params"]["diagnostics"][0]["code"],
+        "definite-type-error"
+    );
+
+    // Save file to disk with :int contract, then edit in buffer (`didChange`) to :string again
+    fs::write(&unsaved_link_path, pos_int).unwrap();
+    send(json!({"method": "textDocument/didChange", "params": {
+        "textDocument": {"uri": pos_uri, "version": 2},
+        "contentChanges": [{"text": pos_int}]
+    }}));
+    let c1 = recv(&mut reader);
+    let c2 = recv(&mut reader);
+    let caller_after_int = [&c1, &c2]
+        .into_iter()
+        .find(|m| m["params"]["uri"] == caller_uri)
+        .unwrap();
+    assert_eq!(caller_after_int["params"]["diagnostics"], json!([]));
+
+    // Edit again to :string after file exists on disk -> contract must NOT be poisoned/merged to None
+    send(json!({"method": "textDocument/didChange", "params": {
+        "textDocument": {"uri": pos_uri, "version": 3},
+        "contentChanges": [{"text": pos_str}]
+    }}));
+    let e1 = recv(&mut reader);
+    let e2 = recv(&mut reader);
+    let caller_after_str = [&e1, &e2]
+        .into_iter()
+        .find(|m| m["params"]["uri"] == caller_uri)
+        .unwrap();
+    assert_eq!(
+        caller_after_str["params"]["diagnostics"][0]["code"], "definite-type-error",
+        "contract must stay active after saving unsaved buffer under symlink"
+    );
+
+    // Close pos.clj -> reloads disk version (:int), clearing caller error
+    send(json!({"method": "textDocument/didClose", "params": {
+        "textDocument": {"uri": pos_uri}
+    }}));
+    let cl1 = recv(&mut reader);
+    let cl2 = recv(&mut reader);
+    let caller_after_close = [&cl1, &cl2]
+        .into_iter()
+        .find(|m| m["params"]["uri"] == caller_uri)
+        .unwrap();
+    assert_eq!(caller_after_close["params"]["diagnostics"], json!([]));
+
+    send(json!({"id": 2, "method": "shutdown"}));
+    let _ = recv(&mut reader);
+    send(json!({"method": "exit"}));
+    drop(client_writer);
+    assert!(handle.join().unwrap());
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn duplicate_did_open_replaces_existing_buffer_state() {
+    let uri = "file:///dup.clj";
+    let (exited, responses) = run(vec![
+        json!({"id": 1, "method": "initialize", "params": {"initializationOptions": {"mode": "standalone"}}}),
+        json!({"method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": uri, "version": 1, "text": "(inc \"bad\")"}
+        }}),
+        json!({"method": "textDocument/didOpen", "params": {
+            "textDocument": {"uri": uri, "version": 5, "text": "(inc 1)"}
+        }}),
+        json!({"id": 2, "method": "textDocument/hover", "params": {
+            "textDocument": {"uri": uri},
+            "position": {"line": 0, "character": 0}
+        }}),
+        json!({"id": 3, "method": "shutdown"}),
+        json!({"method": "exit"}),
+    ]);
+    assert!(exited);
+    assert_eq!(responses[1]["params"]["version"], 1);
+    assert_eq!(
+        responses[1]["params"]["diagnostics"][0]["code"],
+        "definite-type-error"
+    );
+    assert_eq!(responses[2]["params"]["version"], 5);
+    assert_eq!(responses[2]["params"]["diagnostics"], json!([]));
+    assert_eq!(responses[3]["result"]["contents"]["value"], "Int64");
+}
+
+#[test]
+fn uri_to_path_handles_localhost_rejects_relative_and_validates_percent_encoding() {
+    use std::path::PathBuf;
+    assert_eq!(
+        lsp::uri_to_path("file:///tmp/a%20b.clj"),
+        Some(PathBuf::from("/tmp/a b.clj"))
+    );
+    assert_eq!(
+        lsp::uri_to_path("file://localhost/tmp/sample.clj"),
+        Some(PathBuf::from("/tmp/sample.clj"))
+    );
+    assert_eq!(
+        lsp::uri_to_path("file:///tmp/%E3%81%82.clj"),
+        Some(PathBuf::from("/tmp/あ.clj"))
+    );
+    // Reject relative authorities, remote hosts, malformed percent escapes, NUL bytes, and non-file schemes
+    for invalid in [
+        "http:///tmp/a.clj",
+        "file://relative/a.clj",
+        "file://example.com/tmp/a.clj",
+        "file://",
+        "file:///tmp/trailing%",
+        "file:///tmp/short%2",
+        "file:///tmp/bad%GG.clj",
+        "file:///tmp/nul%00.clj",
+        "file:///tmp/badutf8%FF.clj",
+    ] {
+        assert_eq!(
+            lsp::uri_to_path(invalid),
+            None,
+            "expected None for {invalid}"
+        );
+    }
+}
