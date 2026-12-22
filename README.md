@@ -309,7 +309,7 @@ $ tsc --runExternalCode --noEmit
 src/app/view.cljs(5,14): error TS2322: Type '{ onPres: number; }' is not assignable to type 'IntrinsicAttributes & ButtonProps & RefAttributes<HTMLButtonElement>'.
 ```
 
-Install [npm/cljsound-content-mapper](npm/cljsound-content-mapper) in the workspace, put `cljsound` on `PATH` (or set `CLJSOUND_CLI`), and list the mapper in `tsconfig.json`:
+Install `cljsound` on `PATH` (or set `CLJSOUND_CLI`), add `cljsound-content-mapper` with TypeScript 7.1+ and `@types/react` (`pnpm add -D typescript @types/react cljsound-content-mapper`), and list the mapper in `tsconfig.json`:
 
 ```json
 {

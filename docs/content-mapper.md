@@ -28,13 +28,16 @@ Checking Reagent and React Aria Components requires the consumer project to prov
 4. The mapper package installed inside the workspace (`node_modules` or a workspace-local directory, as TypeScript 7.1's editor host rejects content mapper packages located outside the open workspace).
 5. `cljsound` available on `PATH` or configured via `CLJSOUND_CLI`.
 
-This repository provides `npm/cljsound-content-mapper/`:
+This repository publishes `cljsound-content-mapper` to npm from `npm/cljsound-content-mapper/`:
+
+```sh
+pnpm add -D typescript @types/react cljsound-content-mapper
+```
 
 ```json
 {
   "name": "cljsound-content-mapper",
-  "version": "0.3.0",
-  "private": true,
+  "version": "0.4.0",
   "type": "module",
   "typescript": {
     "contentMapper": {

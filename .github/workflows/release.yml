@@ -82,6 +82,15 @@ jobs:
         run: |
           nix develop --command make check audit check-oracle
           LEANFRAN_OFFLINE=1 nix develop --command cargo publish --locked --dry-run
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - name: Verify npm package
+        run: |
+          cp LICENSE npm/cljsound-content-mapper/LICENSE
+          (cd npm/cljsound-content-mapper && npm publish --dry-run --access public --ignore-scripts)
+          rm -f npm/cljsound-content-mapper/LICENSE
       - name: Bundle the version commit
         run: git bundle create "$RUNNER_TEMP/release.bundle" "$GITHUB_SHA..HEAD"
       - uses: actions/upload-artifact@v7.0.2
@@ -198,9 +207,36 @@ jobs:
           LEANFRAN_OFFLINE: "1"
         run: cargo publish --locked
 
+  publish-npm:
+    name: Publish to npm
+    needs: [check, tag]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/cljsound-content-mapper
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: v${{ needs.check.outputs.version }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@latest
+      - run: npm --version
+      - name: Publish npm package
+        run: |
+          cp LICENSE npm/cljsound-content-mapper/LICENSE
+          (cd npm/cljsound-content-mapper && npm publish --provenance --access public --ignore-scripts)
+
   github-release:
     name: Create GitHub Release
-    needs: [check, publish, build-binaries]
+    needs: [check, publish, publish-npm, build-binaries]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
