@@ -59,6 +59,7 @@ Consumer `tsconfig.json` example:
     "lib": ["ES2022", "DOM"],
     "jsx": "react-jsx",
     "strict": true,
+    "skipLibCheck": true,
     "noEmit": true
   },
   "contentMappers": [
@@ -227,5 +228,5 @@ Every `SpanMapSegment` `[virtualStart, virtualLength, originalStart, originalLen
 2. **Stdio integration tests**: spawn `cljsound content-mapper` over stdio pipes with framed JSON-RPC requests.
 3. **Real TypeScript 7.1.2 end-to-end verification**: run `tsc --runExternalCode --noEmit` with `strict`, `noUnusedLocals`, `noUnusedParameters`, and `exactOptionalPropertyTypes` against:
    - Synthetic catch suite (bad `:refer` import, prop typo `:on-pres`, wrong prop value type, `TextField` `:on-change` expecting `string`, `Button` `:class-name` render-prop typo, `SelectValue` child render-prop typo, `(assoc ...)` / `(cond-> ...)` partial-prop typo, `#js` option typo, `; @cljsound-ts-ignore` suppression, `.tsx` vs `.ts` fallback mode).
-   - Real `sancommon/ui` files (`button.cljs`, `controls.cljs`, `overlay.cljs`) against real `react-aria-components` 1.23.0 + `@types/react`, verifying zero false positives (documenting any true catches like `controls.cljs` `EventTarget.selectionStart`).
+   - Real Reagent + `react-aria-components` UI modules (7 files, ~800 lines, 48 `[:>` elements) against `react-aria-components` 1.23.0 + `@types/react`, verifying zero false positives.
 4. **Repository gates**: `nix develop --command make check` and `nix build`.

@@ -313,7 +313,7 @@ Install [npm/cljsound-content-mapper](npm/cljsound-content-mapper) in the worksp
 
 ```json
 {
-  "compilerOptions": { "jsx": "react-jsx", "strict": true, "noEmit": true },
+  "compilerOptions": { "jsx": "react-jsx", "strict": true, "skipLibCheck": true, "noEmit": true },
   "contentMappers": [{ "package": "cljsound-content-mapper", "options": { "jsGlobals": true } }],
   "include": ["src/**/*.cljs", "src/**/*.cljc"]
 }
