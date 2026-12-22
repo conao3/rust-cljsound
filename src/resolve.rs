@@ -552,8 +552,44 @@ impl<'a, 'w> Resolver<'a, 'w> {
                         }
                     }
                 }
+                "do" | "clojure.core/do" => {
+                    if form.has_error() || has_conditional_child(&parts) {
+                        self.all_excluded = true;
+                    } else {
+                        self.namespace(&parts[1..]);
+                    }
+                }
                 "declare" | "clojure.core/declare" => {
-                    for name in &parts[1..] {
+                    if form.has_error() || has_conditional_child(&parts) {
+                        self.all_excluded = true;
+                    } else {
+                        for name in &parts[1..] {
+                            if let Some(name) = self.binding(*name) {
+                                self.excluded.insert(name);
+                                self.local_defs.insert(name);
+                            } else {
+                                self.all_excluded = true;
+                            }
+                        }
+                    }
+                }
+                "def"
+                | "defn"
+                | "defn-"
+                | "defmacro"
+                | "defonce"
+                | "defmulti"
+                | "definline"
+                | "clojure.core/def"
+                | "clojure.core/defn"
+                | "clojure.core/defn-"
+                | "clojure.core/defmacro"
+                | "clojure.core/defonce"
+                | "clojure.core/defmulti"
+                | "clojure.core/definline" => {
+                    if form.has_error() || has_conditional_child(&parts) {
+                        self.all_excluded = true;
+                    } else if let Some(name) = parts.get(1) {
                         if let Some(name) = self.binding(*name) {
                             self.excluded.insert(name);
                             self.local_defs.insert(name);
@@ -562,19 +598,30 @@ impl<'a, 'w> Resolver<'a, 'w> {
                         }
                     }
                 }
-                "def"
-                | "defn"
-                | "defn-"
-                | "defmacro"
-                | "clojure.core/defn"
-                | "clojure.core/defn-"
-                | "clojure.core/defmacro" => {
-                    if let Some(name) = parts.get(1) {
-                        if let Some(name) = self.binding(*name) {
-                            self.excluded.insert(name);
-                            self.local_defs.insert(name);
-                        } else {
-                            self.all_excluded = true;
+                "defprotocol" | "clojure.core/defprotocol" => {
+                    if form.has_error() || has_reader_conditional(&parts) {
+                        self.all_excluded = true;
+                    } else {
+                        if let Some(name) = parts.get(1) {
+                            if let Some(name) = self.binding(*name) {
+                                self.excluded.insert(name);
+                                self.local_defs.insert(name);
+                            } else {
+                                self.all_excluded = true;
+                            }
+                        }
+                        for item in parts.get(2..).unwrap_or_default() {
+                            if item.kind() == "list_lit" {
+                                if let Some(method) = namespace_forms(*item)
+                                    .first()
+                                    .and_then(|n| self.binding(*n))
+                                {
+                                    self.excluded.insert(method);
+                                    self.local_defs.insert(method);
+                                } else {
+                                    self.all_excluded = true;
+                                }
+                            }
                         }
                     }
                 }

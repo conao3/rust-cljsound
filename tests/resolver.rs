@@ -177,3 +177,51 @@ fn reader_conditionals_do_not_change_malli_contract_arity() {
         "The reader conditional must not create a two-argument contract"
     );
 }
+
+#[test]
+fn top_level_definitions_and_do_blocks_shadow_core_vars() {
+    for definition in [
+        "(defmulti inc :type)",
+        "(clojure.core/defmulti inc :type)",
+        "(defonce get (fn [m _] m))",
+        "(clojure.core/defonce get (fn [m _] m))",
+        "(definline inc [x] x)",
+        "(clojure.core/definline inc [x] x)",
+        "(clojure.core/def inc (fn [x] x))",
+        "(defprotocol Counted \"doc\" (count [this]) (inc [this extra]))",
+        "(clojure.core/defprotocol Counted (count [this]) (inc [this]))",
+        "(do (defn inc [x] x))",
+        "(clojure.core/do (do (defmulti count :kind) (defonce inc (fn [x] x))))",
+    ] {
+        let shadows_inc = definition.contains("inc");
+        let shadows_get = definition.contains("get");
+        let shadows_count = definition.contains("count");
+        let call = if shadows_get {
+            "(let [m {}] (inc (get m :missing)))"
+        } else if shadows_count {
+            "(let [x 123] (count x))"
+        } else {
+            "(let [s \"text\"] (inc s))"
+        };
+        let source = format!("{definition}\n{call}\n(let [s \"text\"] (clojure.core/inc s))");
+        let doc = Document::check(source.clone(), 0).unwrap();
+        for mode in [Mode::Parallel, Mode::Standalone] {
+            let diags = doc.diagnostics(mode);
+            assert_eq!(
+                diags.len(),
+                1,
+                "expected only explicit clojure.core/inc diagnostic in {mode:?} for:\n{source}\ngot: {diags:?}"
+            );
+            assert_eq!(diags[0].range.start.line, 2, "{source}");
+        }
+        if shadows_inc {
+            let inner =
+                Document::check(format!("{definition}\n(let [s \"text\"] (inc s))"), 0).unwrap();
+            assert!(inner.diagnostics(Mode::Parallel).is_empty(), "{definition}");
+            assert!(
+                inner.diagnostics(Mode::Standalone).is_empty(),
+                "{definition}"
+            );
+        }
+    }
+}
