@@ -1,6 +1,6 @@
 {
   "name": "cljsound-content-mapper",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "TypeScript 7.1 content mapper for ClojureScript powered by cljsound",
   "license": "Apache-2.0",
   "homepage": "https://github.com/conao3/rust-cljsound#typescript-content-mapper-clojurescript",
