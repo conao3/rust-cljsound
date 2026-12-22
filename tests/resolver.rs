@@ -225,3 +225,118 @@ fn top_level_definitions_and_do_blocks_shadow_core_vars() {
         }
     }
 }
+
+#[test]
+fn duplicate_definitions_and_later_redefinitions_invalidate_contracts() {
+    // 1. Schema-bearing defn followed by schemaless defn must drop both local and exported contracts.
+    let redefined = concat!(
+        "(ns app.redef)\n",
+        "(defn step {:malli/schema [:=> [:cat :int] :int]} [x] (inc x))\n",
+        "(defn step [x] x)\n",
+        "(defn caller [] (step \"text\"))\n",
+    );
+    let parsed = ParsedSource::parse(&mut clojure_parser().unwrap(), redefined).unwrap();
+    assert!(
+        resolve::extract_namespace_contracts(&parsed).is_none(),
+        "redefined symbol must not export a stale contract"
+    );
+    let doc = Document::check(redefined.into(), 0).unwrap();
+    assert!(doc.diagnostics(Mode::Parallel).is_empty());
+    assert!(doc.diagnostics(Mode::Standalone).is_empty());
+
+    // 2. defn followed by def / defn- also clears exported contract.
+    let overwritten_by_def = concat!(
+        "(ns app.over)\n",
+        "(defn step {:malli/schema [:=> [:cat :int] :int]} [x] (inc x))\n",
+        "(def step identity)\n",
+    );
+    let parsed_def =
+        ParsedSource::parse(&mut clojure_parser().unwrap(), overwritten_by_def).unwrap();
+    assert!(resolve::extract_namespace_contracts(&parsed_def).is_none());
+}
+
+#[test]
+fn malli_arrow_is_not_guessed_without_malli_require_or_under_reader_conditionals() {
+    for source in [
+        concat!(
+            "(ns app.cljc (:require #?(:clj [other.lib :as m])))\n",
+            "(defn handle [x] (inc x))\n",
+            "(m/=> handle [:=> [:cat :string] :any])\n",
+        ),
+        concat!(
+            "(ns app.plain (:require [clojure.string :as str]))\n",
+            "(defn handle [x] (inc x))\n",
+            "(m/=> handle [:=> [:cat :string] :any])\n",
+        ),
+    ] {
+        let doc = Document::check(source.into(), 0).unwrap();
+        assert!(
+            doc.diagnostics(Mode::Parallel).is_empty(),
+            "unexpected m/=> guess in:\n{source}"
+        );
+        assert!(
+            doc.diagnostics(Mode::Standalone).is_empty(),
+            "unexpected m/=> guess in:\n{source}"
+        );
+    }
+
+    // Explicit `malli.core/=>` still works even without an alias.
+    let explicit = concat!(
+        "(ns app.explicit)\n",
+        "(defn handle [x] (inc x))\n",
+        "(malli.core/=> handle [:=> [:cat :string] :any])\n",
+    );
+    let doc = Document::check(explicit.into(), 0).unwrap();
+    assert_eq!(doc.diagnostics(Mode::Parallel).len(), 1);
+}
+
+#[test]
+fn referred_call_before_local_defn_uses_referred_contract_until_shadowed() {
+    let other_src = concat!(
+        "(ns app.other)\n",
+        "(defn f {:malli/schema [:=> [:cat :string] :string]} [s] s)\n",
+    );
+    let other_parsed = ParsedSource::parse(&mut clojure_parser().unwrap(), other_src).unwrap();
+    let (ns, contracts) = resolve::extract_namespace_contracts(&other_parsed).unwrap();
+    let mut workspace = resolve::WorkspaceContracts::new();
+    workspace.merge_namespace(ns, contracts);
+
+    // Before `(defn f ...)` at the bottom, `(f "ok")` refers to `app.other/f` (:string -> :string).
+    // After `(defn f {:malli/schema [:=> [:cat :int] :int]} ...)`, `(f 42)` uses the local contract.
+    let caller_src = concat!(
+        "(ns app.caller (:require [app.other :refer [f]]))\n",
+        "(defn early [] (f \"ok\"))\n",
+        "(defn f {:malli/schema [:=> [:cat :int] :int]} [n] (inc n))\n",
+        "(defn late [] (f 42))\n",
+    );
+    let doc = Document::check_with_contracts(caller_src.into(), 0, &workspace).unwrap();
+    assert!(
+        doc.diagnostics(Mode::Parallel).is_empty(),
+        "expected no false positive on early referred call, got: {:?}",
+        doc.diagnostics(Mode::Parallel)
+    );
+}
+
+#[test]
+fn threading_macros_support_nil_q_and_not_and_check_arity() {
+    assert!(matches!(
+        &verdicts("(-> {:a nil} :a nil?)")[..],
+        [V::Accepted { ty: T::Bool }]
+    ));
+    assert!(matches!(
+        &verdicts("(-> {:a 1} :a not)")[..],
+        [V::Accepted { ty: T::Bool }]
+    ));
+    assert!(matches!(
+        &verdicts("(->> {:a 1} :a nil?)")[..],
+        [V::Accepted { ty: T::Bool }]
+    ));
+    assert!(matches!(
+        &verdicts("(-> 1 (nil? 2))")[..],
+        [V::DefiniteTypeError { code, .. }] if code == "nil?-arity:2"
+    ));
+    assert!(matches!(
+        &verdicts("(-> true (not false))")[..],
+        [V::DefiniteTypeError { code, .. }] if code == "not-arity:2"
+    ));
+}

@@ -1479,20 +1479,58 @@ impl<'a> Projector<'a> {
     fn anonymous(&mut self, node: Node<'a>, position: Position) -> Code {
         let mut count = 0;
         let mut rest = None;
-        cljs::walk(node, |child| {
-            match cljs::simple_symbol(self.source, child) {
-                Some("%") => count = count.max(1),
-                Some("%&") => rest = Some(Parameter::Argument(0)),
-                Some(name) => {
-                    if let Some(index) = name.strip_prefix('%').and_then(|n| n.parse().ok())
-                        && index <= 20
+        let mut pending = vec![(node, 0usize)];
+        while let Some((current, syntax_quote_depth)) = pending.pop() {
+            match current.kind() {
+                "dis_expr" | "quoting_lit" | "var_quoting_lit" => continue,
+                "anon_fn_lit" if current != node => continue,
+                "syn_quoting_lit" => {
+                    let children: Vec<_> = current.named_children(&mut current.walk()).collect();
+                    for child in children.into_iter().rev() {
+                        pending.push((child, syntax_quote_depth + 1));
+                    }
+                    continue;
+                }
+                "unquoting_lit" | "unquote_splicing_lit" => {
+                    let next_depth = syntax_quote_depth.saturating_sub(1);
+                    let children: Vec<_> = current.named_children(&mut current.walk()).collect();
+                    for child in children.into_iter().rev() {
+                        pending.push((child, next_depth));
+                    }
+                    continue;
+                }
+                "list_lit" if syntax_quote_depth == 0 => {
+                    if let Some(head) = cljs::head(self.source, current)
+                        && head.name == "quote"
+                        && matches!(
+                            head.namespace.map(|(ns, _)| ns),
+                            None | Some("cljs.core" | "clojure.core")
+                        )
                     {
-                        count = count.max(index);
+                        continue;
                     }
                 }
-                None => {}
+                _ => {}
             }
-        });
+            if syntax_quote_depth == 0 {
+                match cljs::simple_symbol(self.source, current) {
+                    Some("%") => count = count.max(1),
+                    Some("%&") => rest = Some(Parameter::Argument(0)),
+                    Some(name) => {
+                        if let Some(index) = name.strip_prefix('%').and_then(|n| n.parse().ok())
+                            && (1..=20).contains(&index)
+                        {
+                            count = count.max(index);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            let children: Vec<_> = current.named_children(&mut current.walk()).collect();
+            for child in children.into_iter().rev() {
+                pending.push((child, syntax_quote_depth));
+            }
+        }
         let params = Parameters {
             fixed: (1..=count).map(Parameter::Argument).collect(),
             rest,

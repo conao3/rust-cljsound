@@ -1667,3 +1667,23 @@ fn deeply_nested_forms_are_bounded() {
     let patterns = format!("(defn f [{}a{}] a)", "[".repeat(depth), "]".repeat(depth));
     assert_contains(&tsx(&patterns), "const a: any");
 }
+
+#[test]
+fn anonymous_function_ignores_placeholders_in_quotes_and_nested_anon_fns() {
+    // Quoted `'%3` and `(quote %4)` must not inflate `#(...)` arity to 3 or 4.
+    let single = form("#(Button '%3 (quote %4) #'%5 %)");
+    assert_contains(&single, "(__cljs_param: any): any =>");
+    assert_missing(&single, "__cljs_param_1");
+
+    // Syntax-quoted `` `%3 `` is ignored, while unquoted `~%2` inside syntax-quote IS counted.
+    let unquoted = form("#(Button `%3 `(~%2))");
+    assert_contains(
+        &unquoted,
+        "(__cljs_param: any, __cljs_param_1: any): any =>",
+    );
+    assert_missing(&unquoted, "__cljs_param_2");
+
+    // Octal string escape inside ClojureScript projects as a valid string literal, not `__cljs_any`.
+    let octal = form(r#"(Button "\033[0m")"#);
+    assert_missing(&octal, "__cljs_any");
+}

@@ -814,3 +814,42 @@ fn opposite_outcome_narrowing_reports_definite_primitive_errors() {
         }
     }
 }
+
+#[test]
+fn def_with_docstring_one_arg_def_and_octal_string_escapes_are_checked() {
+    // 1. 3-argument `(def sym "docstring" init)` checks `init` and works with Clantic schema defs
+    let doc_def = concat!(
+        "(def bare)\n",
+        "(def bad \"A docstring\" (let [s \"oops\"] (inc s)))\n",
+    );
+    let checked = Document::check(doc_def.into(), 1).unwrap();
+    let diags = checked.diagnostics(Mode::Parallel);
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0].range.start.line, 1);
+    assert_eq!(diags[0].code, "definite-type-error");
+
+    let clantic_doc_def = concat!(
+        "(ns app.clantic (:require [conao3.clantic :as c]))\n",
+        "(def User \"User schema\" {:age :string})\n",
+        "(defn check-user [raw]\n",
+        "  (let [u (c/validate User raw)]\n",
+        "    (inc (:age u))))\n",
+    );
+    let clantic_checked = Document::check(clantic_doc_def.into(), 1).unwrap();
+    let clantic_diags = clantic_checked.diagnostics(Mode::Parallel);
+    assert_eq!(clantic_diags.len(), 1, "{clantic_diags:?}");
+    assert_eq!(clantic_diags[0].code, "definite-type-error");
+
+    // 2. Octal escapes in string literals (`\0` .. `\377`) resolve as `String`
+    for escaped in [r#""\0""#, r#""\033[31m""#, r#""\377""#, r#""\47abc""#] {
+        let src = format!("(let [s {escaped}] (inc s))");
+        let doc = Document::check(src.clone(), 1).unwrap();
+        let d = doc.diagnostics(Mode::Parallel);
+        assert_eq!(
+            d.len(),
+            1,
+            "expected String type error for {src}, got {d:?}"
+        );
+        assert!(d[0].message.contains("got String"), "{:?}", d[0]);
+    }
+}

@@ -74,6 +74,7 @@ impl<'a> Resolver<'a, '_> {
                     | "defn-"
                     | "defmacro"
                     | "defmulti"
+                    | "clojure.core/def"
                     | "clojure.core/defonce"
                     | "clojure.core/defn"
                     | "clojure.core/defn-"
@@ -87,10 +88,21 @@ impl<'a> Resolver<'a, '_> {
                             }
                             let literal = match parts.as_slice() {
                                 [_, _, schema]
-                                    if head == "def"
+                                    if matches!(head, "def" | "clojure.core/def")
                                         && top_level
                                         && self.text(name) == name_symbol
                                         && !node.has_error()
+                                        && matches!(schema.kind(), "map_lit" | "list_lit") =>
+                                {
+                                    Some(*schema)
+                                }
+                                [_, _, doc, schema]
+                                    if matches!(head, "def" | "clojure.core/def")
+                                        && top_level
+                                        && self.text(name) == name_symbol
+                                        && !node.has_error()
+                                        && doc.kind() == "str_lit"
+                                        && clojure_string(self.text(*doc)).is_some()
                                         && matches!(schema.kind(), "map_lit" | "list_lit") =>
                                 {
                                     Some(*schema)

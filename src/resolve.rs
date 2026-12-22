@@ -114,12 +114,7 @@ pub fn extract_namespace_contracts(
         resolver.scan_malli_ns(form);
     }
     let ns = resolver.declared_ns.clone()?;
-    for &form in &top_level {
-        resolver.scan_malli_arrow(form);
-    }
-    for &form in &top_level {
-        resolver.scan_defn_contract(form);
-    }
+    resolver.scan_contracts(&top_level);
     (!resolver.exported_contracts.is_empty()).then_some((ns, resolver.exported_contracts))
 }
 
@@ -136,12 +131,7 @@ pub fn resolve_with_contracts(
     for &form in &top_level {
         resolver.scan_malli_ns(form);
     }
-    for &form in &top_level {
-        resolver.scan_malli_arrow(form);
-    }
-    for &form in &top_level {
-        resolver.scan_defn_contract(form);
-    }
+    resolver.scan_contracts(&top_level);
     resolver.scan_clantic_defs(&top_level);
     top_level
         .into_iter()
@@ -156,6 +146,7 @@ struct Resolver<'a, 'w> {
     source: &'a str,
     workspace: &'w WorkspaceContracts,
     declared_ns: Option<String>,
+    ns_unstable: bool,
     excluded: HashSet<&'a str>,
     local_defs: HashSet<&'a str>,
     all_excluded: bool,
@@ -163,10 +154,12 @@ struct Resolver<'a, 'w> {
     referred: HashMap<&'a str, (String, String)>,
     referred_all: Vec<String>,
     malli_refer_arrow: bool,
-    malli_schemas: HashMap<&'a str, Node<'a>>,
+    malli_schemas: HashMap<&'a str, Option<Node<'a>>>,
     clantic_defs: HashMap<&'a str, Option<Node<'a>>>,
     clantic_ambiguous_aliases: HashSet<&'a str>,
     clantic_namespace_stable: bool,
+    def_counts: HashMap<&'a str, usize>,
+    arrow_declared: HashSet<&'a str>,
     fn_contracts: HashMap<&'a str, ContractSpec>,
     exported_contracts: HashMap<String, ContractSpec>,
 }
@@ -229,6 +222,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             source,
             workspace,
             declared_ns: None,
+            ns_unstable: false,
             excluded: HashSet::new(),
             local_defs: HashSet::new(),
             all_excluded: false,
@@ -240,6 +234,8 @@ impl<'a, 'w> Resolver<'a, 'w> {
             clantic_defs: HashMap::new(),
             clantic_ambiguous_aliases: HashSet::new(),
             clantic_namespace_stable: false,
+            def_counts: HashMap::new(),
+            arrow_declared: HashSet::new(),
             fn_contracts: HashMap::new(),
             exported_contracts: HashMap::new(),
         }
@@ -264,7 +260,9 @@ impl<'a, 'w> Resolver<'a, 'w> {
                 .unwrap_or(ns_part);
             return self.workspace.lookup(target_ns, var_part);
         }
-        if let Some(spec) = self.fn_contracts.get(name) {
+        if (self.local_defs.contains(name) || self.arrow_declared.contains(name))
+            && let Some(spec) = self.fn_contracts.get(name)
+        {
             return Some(spec);
         }
         if self.local_defs.contains(name) {
@@ -289,7 +287,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
     }
 
     fn scan_malli_ns(&mut self, form: Node<'a>) {
-        if form.kind() != "list_lit" || form.has_error() {
+        if form.kind() != "list_lit" {
             return;
         }
         let parts = namespace_forms(form);
@@ -302,7 +300,8 @@ impl<'a, 'w> Resolver<'a, 'w> {
             self.declared_ns = Some(ns_name.to_owned());
         }
         let clauses = parts.get(2..).unwrap_or_default();
-        if has_reader_conditional(clauses) {
+        if form.has_error() || has_reader_conditional(clauses) {
+            self.ns_unstable = true;
             return;
         }
         for clause in clauses {
@@ -391,30 +390,65 @@ impl<'a, 'w> Resolver<'a, 'w> {
         }
     }
 
+    fn scan_contracts(&mut self, top_level: &[Node<'a>]) {
+        for &form in top_level {
+            self.scan_malli_arrow(form);
+        }
+        for &form in top_level {
+            self.scan_top_level_def(form);
+        }
+        for (&name, &count) in &self.def_counts {
+            if count > 1 {
+                self.fn_contracts.remove(name);
+                self.exported_contracts.remove(name);
+            }
+        }
+    }
+
+    fn is_malli_arrow_head(&self, head: &str) -> bool {
+        if let Some((ns, name)) = head.split_once('/') {
+            name == "=>"
+                && (ns == "malli.core"
+                    || self.aliases.get(ns).map(String::as_str) == Some("malli.core")
+                    || (!self.ns_unstable
+                        && self.declared_ns.is_none()
+                        && ns == "m"
+                        && !self.aliases.contains_key("m")))
+        } else {
+            head == "=>" && self.malli_refer_arrow
+        }
+    }
+
     fn scan_malli_arrow(&mut self, form: Node<'a>) {
         if form.kind() != "list_lit" || form.has_error() {
             return;
         }
         let parts = forms(form);
-        if parts.len() != 3 || has_conditional_child(&parts) {
+        if has_conditional_child(&parts) {
+            return;
+        }
+        if let Some(head) = parts.first().and_then(|n| self.symbol(*n))
+            && matches!(head, "do" | "clojure.core/do")
+        {
+            for &child in &parts[1..] {
+                self.scan_malli_arrow(child);
+            }
+            return;
+        }
+        if parts.len() != 3 {
             return;
         }
         let Some(head) = self.symbol(parts[0]) else {
             return;
         };
-        let is_arrow = if let Some((ns, name)) = head.split_once('/') {
-            name == "=>"
-                && (ns == "malli.core"
-                    || self.aliases.get(ns).map(String::as_str) == Some("malli.core")
-                    || (ns == "m" && !self.aliases.contains_key("m")))
-        } else {
-            head == "=>" && self.malli_refer_arrow
-        };
-        if !is_arrow {
+        if !self.is_malli_arrow_head(head) {
             return;
         }
         if let Some(fn_name) = self.binding(parts[1]) {
-            self.malli_schemas.insert(fn_name, parts[2]);
+            self.malli_schemas
+                .entry(fn_name)
+                .and_modify(|slot| *slot = None)
+                .or_insert(Some(parts[2]));
         }
     }
 
@@ -459,7 +493,17 @@ impl<'a, 'w> Resolver<'a, 'w> {
         false
     }
 
-    fn scan_defn_contract(&mut self, form: Node<'a>) {
+    fn record_def(&mut self, name: &'a str) -> usize {
+        let count = self.def_counts.entry(name).or_insert(0);
+        *count += 1;
+        if *count > 1 {
+            self.fn_contracts.remove(name);
+            self.exported_contracts.remove(name);
+        }
+        *count
+    }
+
+    fn scan_top_level_def(&mut self, form: Node<'a>) {
         if form.kind() != "list_lit" || form.has_error() {
             return;
         }
@@ -470,41 +514,93 @@ impl<'a, 'w> Resolver<'a, 'w> {
         let Some((&head, rest)) = parts.split_first() else {
             return;
         };
-        let Some(head_name @ ("defn" | "defn-" | "clojure.core/defn" | "clojure.core/defn-")) =
-            self.symbol(head)
-        else {
+        let Some(head_name) = self.symbol(head) else {
             return;
         };
-        let Some(&name_node) = rest.first() else {
-            return;
-        };
-        let Some(fn_name) = self.binding(name_node) else {
-            return;
-        };
-        let mut tail = rest.get(1..).unwrap_or_default();
-        if tail.first().is_some_and(|n| n.kind() == "str_lit") {
-            tail = &tail[1..];
-        }
-        let mut attr_map = None;
-        if tail.first().is_some_and(|n| n.kind() == "map_lit") {
-            attr_map = Some(tail[0]);
-            tail = &tail[1..];
-        }
-        let trailing_attr = if tail.first().is_some_and(|n| n.kind() == "list_lit")
-            && tail.last().is_some_and(|n| n.kind() == "map_lit")
-        {
-            tail.last().copied()
-        } else {
-            None
-        };
-        if let Some(spec) =
-            self.defn_contract(form, name_node, Some(fn_name), attr_map, trailing_attr)
-        {
-            if !self.is_private_defn(head_name, name_node, attr_map, trailing_attr) {
-                self.exported_contracts
-                    .insert(fn_name.to_owned(), spec.clone());
+        match head_name {
+            "do" | "clojure.core/do" => {
+                for &child in rest {
+                    self.scan_top_level_def(child);
+                }
             }
-            self.fn_contracts.insert(fn_name, spec);
+            "defn" | "defn-" | "clojure.core/defn" | "clojure.core/defn-" => {
+                let Some(&name_node) = rest.first() else {
+                    return;
+                };
+                let Some(fn_name) = self.binding(name_node) else {
+                    return;
+                };
+                if self.record_def(fn_name) > 1 {
+                    return;
+                }
+                let mut tail = rest.get(1..).unwrap_or_default();
+                if tail.first().is_some_and(|n| n.kind() == "str_lit") {
+                    tail = &tail[1..];
+                }
+                let mut attr_map = None;
+                if tail.first().is_some_and(|n| n.kind() == "map_lit") {
+                    attr_map = Some(tail[0]);
+                    tail = &tail[1..];
+                }
+                let trailing_attr = if tail.first().is_some_and(|n| n.kind() == "list_lit")
+                    && tail.last().is_some_and(|n| n.kind() == "map_lit")
+                {
+                    tail.last().copied()
+                } else {
+                    None
+                };
+                if let Some(spec) =
+                    self.defn_contract(form, name_node, Some(fn_name), attr_map, trailing_attr)
+                {
+                    if !self.is_private_defn(head_name, name_node, attr_map, trailing_attr) {
+                        self.exported_contracts
+                            .insert(fn_name.to_owned(), spec.clone());
+                    }
+                    self.fn_contracts.insert(fn_name, spec);
+                } else {
+                    self.fn_contracts.remove(fn_name);
+                    self.exported_contracts.remove(fn_name);
+                }
+            }
+            "def"
+            | "defmacro"
+            | "defonce"
+            | "defmulti"
+            | "definline"
+            | "clojure.core/def"
+            | "clojure.core/defmacro"
+            | "clojure.core/defonce"
+            | "clojure.core/defmulti"
+            | "clojure.core/definline" => {
+                if let Some(&name_node) = rest.first()
+                    && let Some(name) = self.binding(name_node)
+                {
+                    self.record_def(name);
+                    self.fn_contracts.remove(name);
+                    self.exported_contracts.remove(name);
+                }
+            }
+            "defprotocol" | "clojure.core/defprotocol" => {
+                if let Some(&name_node) = rest.first()
+                    && let Some(name) = self.binding(name_node)
+                {
+                    self.record_def(name);
+                    self.fn_contracts.remove(name);
+                    self.exported_contracts.remove(name);
+                }
+                for item in rest.get(1..).unwrap_or_default() {
+                    if item.kind() == "list_lit"
+                        && let Some(method) = namespace_forms(*item)
+                            .first()
+                            .and_then(|n| self.binding(*n))
+                    {
+                        self.record_def(method);
+                        self.fn_contracts.remove(method);
+                        self.exported_contracts.remove(method);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -634,6 +730,15 @@ impl<'a, 'w> Resolver<'a, 'w> {
                 | "clojure.core/use"
                 | "clojure.core/refer-clojure" => {
                     self.all_excluded = true;
+                }
+                other if self.is_malli_arrow_head(other) => {
+                    if !form.has_error()
+                        && !has_conditional_child(&parts)
+                        && parts.len() == 3
+                        && let Some(fn_name) = self.binding(parts[1])
+                    {
+                        self.arrow_declared.insert(fn_name);
+                    }
                 }
                 _ => {}
             }
@@ -1031,8 +1136,21 @@ impl<'a, 'w> Resolver<'a, 'w> {
                 rest: Box::new(self.body(arg_nodes, env, depth)),
             },
             ("do", "do", _) => self.body(arg_nodes, env, depth),
+            ("def", "def", 1) if depth == 1 && self.binding(nodes[1]).is_some() => {
+                unchecked("definition")
+            }
             ("def", "def", 2) if depth == 1 && self.binding(nodes[1]).is_some() => {
                 inspect(self.lower(nodes[2], env, depth))
+            }
+            ("def", "def", 3)
+                if depth == 1
+                    && self.binding(nodes[1]).is_some()
+                    && nodes[2].kind() == "str_lit" =>
+            {
+                Expr::Seq {
+                    first: Box::new(self.lower(nodes[2], env, depth)),
+                    rest: Box::new(inspect(self.lower(nodes[3], env, depth))),
+                }
             }
             ("defn" | "defn-", _, _) if depth == 1 => self.defn(arg_nodes, env, depth, n),
             ("defmethod", _, _) if depth == 1 => self.defmethod(arg_nodes, env, depth),
@@ -1526,6 +1644,14 @@ impl<'a, 'w> Resolver<'a, 'w> {
             ("some?", 1) => Expr::SomeQ {
                 arg: Box::new(all_exprs.pop().unwrap()),
             },
+            ("nil?", 1) => Expr::NotE {
+                arg: Box::new(Expr::SomeQ {
+                    arg: Box::new(all_exprs.pop().unwrap()),
+                }),
+            },
+            ("not", 1) => Expr::NotE {
+                arg: Box::new(all_exprs.pop().unwrap()),
+            },
             ("first" | "rest" | "next" | "count", 1) => Expr::Collection {
                 op: match op {
                     "first" => CollectionOp::First,
@@ -1543,7 +1669,9 @@ impl<'a, 'w> Resolver<'a, 'w> {
                     fallback: Box::new(iter.next().unwrap_or(Expr::Nil)),
                 }
             }
-            ("inc" | "some?" | "get" | "first" | "rest" | "next" | "count", n) => arity(op, n),
+            ("inc" | "some?" | "nil?" | "not" | "get" | "first" | "rest" | "next" | "count", n) => {
+                arity(op, n)
+            }
             ("conj", 1) => all_exprs.pop().unwrap(),
             ("conj", _) => {
                 let mut iter = all_exprs.into_iter();
@@ -2514,7 +2642,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
             return Some(spec);
         }
         if let Some(name) = fn_name
-            && let Some(&schema) = self.malli_schemas.get(name)
+            && let Some(Some(schema)) = self.malli_schemas.get(name).copied()
             && let Some(spec) = parse_malli_fn_schema(self.source, schema)
         {
             return Some(spec);
@@ -3096,7 +3224,11 @@ fn integer(text: &str) -> Option<i64> {
 }
 
 pub(crate) fn clojure_string(text: &str) -> Option<String> {
-    let mut inside = text.strip_prefix('"')?.strip_suffix('"')?.chars();
+    let mut inside = text
+        .strip_prefix('"')?
+        .strip_suffix('"')?
+        .chars()
+        .peekable();
     let mut result = String::new();
     while let Some(c) = inside.next() {
         let c = if c == '\\' {
@@ -3111,6 +3243,21 @@ pub(crate) fn clojure_string(text: &str) -> Option<String> {
                     let mut code = 0;
                     for _ in 0..4 {
                         code = code * 16 + inside.next()?.to_digit(16)?;
+                    }
+                    char::from_u32(code)?
+                }
+                first @ '0'..='7' => {
+                    let max_extra = if first <= '3' { 2 } else { 1 };
+                    let mut code = first.to_digit(8)?;
+                    for _ in 0..max_extra {
+                        if let Some(&next) = inside.peek()
+                            && let Some(digit) = next.to_digit(8)
+                        {
+                            inside.next();
+                            code = code * 8 + digit;
+                        } else {
+                            break;
+                        }
                     }
                     char::from_u32(code)?
                 }
