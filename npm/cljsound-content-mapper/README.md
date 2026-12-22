@@ -1,6 +1,6 @@
 # cljsound-content-mapper
 
-TypeScript 7.1 content mapper manifest and launcher for [`cljsound`](https://github.com/conao3/rust-cljsound). It lets `tsc --runExternalCode --noEmit` and the TypeScript 7.1 language server type-check npm imports, Reagent `[:> Component props ...]` elements, and JavaScript interop in `.cljs` and `.cljc` files against `node_modules` `.d.ts` declarations.
+TypeScript 7.1 content mapper manifest and launcher for [`cljsound`](https://github.com/conao3/rust-cljsound). It lets `tsc --runExternalCode --noEmit` and the TypeScript 7.1 language server type-check npm imports, Reagent `[:> Component props ...]`, UIx/Helix `($ Component props ...)`, JavaScript interop, and `^:export` declarations in `.cljs` and `.cljc` files against `node_modules` `.d.ts` declarations.
 
 ## Install
 

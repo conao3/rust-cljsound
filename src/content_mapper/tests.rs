@@ -301,6 +301,22 @@ fn project_options_are_validated() {
     assert_eq!(result, json!({}));
     assert_eq!(options(Value::Null).1, json!({}));
 
+    let (read, result) = options(json!({"uix": false, "helix": false}));
+    assert!(!read.uix && !read.helix && read.reagent);
+    assert_eq!(result, json!({}));
+    let (read, result) = options(json!({"uix": "yes", "helix": null}));
+    assert!(read.uix && read.helix);
+    for (index, name) in ["helix", "uix"].into_iter().enumerate() {
+        assert_eq!(
+            result["optionDiagnostics"][index],
+            json!({
+                "path": [name],
+                "messageText": format!("Mapper option '{name}' must be a boolean."),
+                "code": 1002,
+            })
+        );
+    }
+
     let (read, result) = options(json!({"jsGlobals": 1, "reagnt": true}));
     assert_eq!(read, MapperOptions::default());
     assert_eq!(
@@ -738,6 +754,482 @@ fn the_reagent_option_disables_elements() {
     assert_contains(body(&result), "{ __cljs_use(Button); }");
 }
 
+// UIx and Helix
+
+const SPREAD: &str = "<Button {...({} as __CljsProps<typeof Button>)}";
+
+/// The projection of `source` in a file that imports `Button` and requires `spec`.
+fn with_library(spec: &str, source: &str) -> String {
+    let text = tsx(&format!(
+        "(ns app (:require [\"ui/button\" :refer [Button]] {spec}))\n{source}"
+    ));
+    let (_, form) = text.split_once("\"ui/button\";\n").unwrap();
+    form.to_owned()
+}
+
+fn uix(source: &str) -> String {
+    with_library("[uix.core :as uix :refer [$ defui]]", source)
+}
+
+fn helix(source: &str) -> String {
+    with_library("[helix.core :as hx :refer [$ defnc fnc]]", source)
+}
+
+#[test]
+fn element_macros_are_found_through_the_namespace_form() {
+    let checked = "{ __cljs_use(<Button nope={1} />); }\n";
+    let element = |head: &str| format!("({head} Button {{:nope 1}})");
+    for library in ["uix.core", "helix.core"] {
+        for (spec, head) in [
+            ("[LIB :refer [$]]", "$"),
+            ("[LIB :refer ($)]", "$"),
+            ("[LIB :as ui]", "ui/$"),
+            ("[LIB :refer [$] :rename {$ el}]", "el"),
+            ("[LIB :refer-macros [$]]", "$"),
+            ("[LIB]", "LIB/$"),
+            ("LIB", "LIB/$"),
+            ("#?(:cljs [LIB :refer [$]] :clj [other])", "$"),
+        ] {
+            let spec = spec.replace("LIB", library);
+            let head = head.replace("LIB", library);
+            assert_eq!(
+                with_library(&spec, &element(&head)),
+                checked,
+                "{spec} {head}"
+            );
+        }
+        let macros = format!(
+            "(ns app (:require [\"p\" :refer [Button]]) (:require-macros [{library} :refer [$]]))"
+        );
+        assert_contains(&tsx(&format!("{macros} {}", element("$"))), checked);
+    }
+}
+
+#[test]
+fn other_dollar_names_are_not_element_macros() {
+    for (spec, source) in [
+        ("", "($ Button {:nope 1})"),
+        ("[jayq.core :refer [$]]", "($ Button {:nope 1})"),
+        ("[uix.core :as uix]", "($ Button {:nope 1})"),
+        (
+            "[uix.core :refer [$] :rename {$ el}]",
+            "($ Button {:nope 1})",
+        ),
+        ("[uix.core :refer [$]]", "(uix/$ Button {:nope 1})"),
+        (
+            "[uix.core :refer [$]]",
+            "(defn $ [a b]) ($ Button {:nope 1})",
+        ),
+        ("[uix.core :refer [$]]", "(fn [$] ($ Button {:nope 1}))"),
+        ("[uix.core :refer [$]]", "(let [$ 1] ($ Button {:nope 1}))"),
+        (
+            "[uix.core :as uix]",
+            "(let [uix 1] (uix/$ Button {:nope 1}))",
+        ),
+        (
+            "[uix.core :refer [$]]",
+            "(fn [Button] ($ Button {:nope 1}))",
+        ),
+        ("[uix.core :refer [$]]", "'($ Button {:nope 1})"),
+        ("[uix.core :refer [$]]", "#_($ Button {:nope 1})"),
+        ("[uix.dom :refer [$]]", "($ Button {:nope 1})"),
+    ] {
+        assert_missing(&with_library(spec, source), "nope");
+    }
+    let jquery =
+        "(ns app (:require [\"p\" :refer [Button]] [\"jquery\" :as $] [uix.core :refer [$]]))";
+    assert_contains(&tsx(&format!("{jquery} ($ \"div\")")), "$(\"div\")");
+}
+
+#[test]
+fn uix_and_helix_options_disable_elements() {
+    for library in ["uix.core", "helix.core"] {
+        let source = format!(
+            "(ns app (:require [\"p\" :refer [Button]] [{library} :refer [$]])) ($ Button {{:nope 1}})"
+        );
+        for (uix, helix) in [(false, true), (true, false)] {
+            let mut project = project(true);
+            (project.options.uix, project.options.helix) = (uix, helix);
+            let result = run(&project, &source);
+            let enabled = if library == "uix.core" { uix } else { helix };
+            assert_eq!(body(&result).contains("nope"), enabled, "{library}");
+            assert_contains(body(&result), "Button");
+        }
+    }
+}
+
+#[test]
+fn elements_of_both_libraries_share_the_props_projection() {
+    for library in [uix, helix] {
+        for (source, expected) in [
+            ("($ Button)", "<Button />"),
+            ("($ Button nil)", "<Button />"),
+            (
+                r#"($ Button {:class "a" :for :b :on-press on :onBlur 1 :aria-label "c"
+                              :data-x-y 1 :gone nil :style {:z-index 1 :color :red}})"#,
+                "<Button className={\"a\"} htmlFor={\"b\"} onPress={__cljs_any} onBlur={1} \
+                 aria-label={\"c\"} data-x-y={1} style={{zIndex: 1, color: \"red\"}} />",
+            ),
+            (
+                "($ Button {} \"a\" 1 ($ Button {:a 1}))",
+                "<Button>{\"a\"}{1}{__cljs_use(<Button a={1} />)}</Button>",
+            ),
+            (
+                "($ Button ($ Button {:a 1}))",
+                "<Button>{__cljs_use(<Button a={1} />)}</Button>",
+            ),
+            (
+                "($ Button {:on-press #(.-x %)})",
+                "onPress={((__cljs_param): any => { const arg1 = __cljs_known(__cljs_param);",
+            ),
+            (
+                "($ Button {} (fn [s] (.-x s)))",
+                "<Button>{((__cljs_param): any => { const s = __cljs_known(__cljs_param);",
+            ),
+            (
+                "(->> (Button 1) ($ Button {:a 1}))",
+                "__cljs_use(Button(1), <Button a={1} {...__cljs_children()} />)",
+            ),
+            (
+                "(->> (Button 1) ($ Button))",
+                "__cljs_use(Button(1), Button)",
+            ),
+            // Maps other than styles stay ClojureScript maps.
+            (
+                "($ Button {:opts {:a (Button)}})",
+                "opts={__cljs_use(Button())}",
+            ),
+        ] {
+            assert_contains(&library(source), expected);
+        }
+        for source in [
+            "($ Button (assoc o :on-press 1))",
+            "($ Button (cond-> o t (assoc :on-press 1)))",
+            "($ Button (merge o {:on-press 1}))",
+            "($ Button {:on-press 1 :& o})",
+            "($ Button {:& o :on-press 1})",
+            "($ Button {:& {:on-press 1}})",
+            "($ Button {:& (assoc o :on-press 1)})",
+        ] {
+            assert_contains(&library(source), &format!("{SPREAD} onPress={{1}} />"));
+        }
+    }
+}
+
+#[test]
+fn elements_without_declared_props_only_check_nested_forms() {
+    for library in [uix, helix] {
+        for target in [
+            ":div",
+            ":div#a.b",
+            "\"div\"",
+            ":<>",
+            "my-comp",
+            "other/comp",
+            "(f)",
+        ] {
+            let source = format!(
+                "(defn my-comp []) ($ {target} {{:on-clik (fn [e] (.-target e)) :a (.-b (Button))}} \
+                 ($ Button {{:on-pres 1}}))"
+            );
+            let text = library(&source);
+            assert_missing(&text, "onClik");
+            assert_contains(&text, "(Button()).b");
+            assert_contains(&text, "<Button onPres={1} />");
+        }
+    }
+}
+
+#[test]
+fn uix_reads_unknown_forms_after_the_component_as_props() {
+    for child in ["o", "(.register f)", "#js {:a 1}"] {
+        // UIx merges a JavaScript object here into the props.
+        assert_contains(&uix(&format!("($ Button {child})")), &format!("{SPREAD} "));
+        // After a map literal the same form is a child.
+        assert_contains(
+            &uix(&format!("($ Button {{:a 1}} {child})")),
+            "<Button a={1}>{",
+        );
+    }
+    assert_contains(&uix("($ Button o)"), &format!("{SPREAD} />"));
+    assert_contains(&uix("($ Button {} (when x 1))"), "<Button>{");
+    assert_contains(
+        &uix("($ Button {:a 1 :& [o {:b 2} (.-p Button)]})"),
+        &format!("{SPREAD} a={{1}} b={{2}} {{...(__cljs_use((Button).p), {{}})}} />"),
+    );
+    assert_contains(
+        &uix("($ Button {:class-id 1 :item-id 2})"),
+        "classID={1} itemID={2}",
+    );
+}
+
+#[test]
+fn helix_reads_only_maps_as_props() {
+    assert_contains(&helix("($ Button o)"), "<Button>{__cljs_any}</Button>");
+    for source in [
+        "($ Button {& o :on-press 1})",
+        "($ Button {:on-press 1 & o})",
+        "($ Button {& nil :on-press 1})",
+    ] {
+        assert_contains(&helix(source), &format!("{SPREAD} onPress={{1}} />"));
+    }
+    assert_contains(
+        &helix("($ Button {& (.-p Button) :a 1})"),
+        &format!("{SPREAD} a={{1}} {{...(__cljs_use((Button).p), {{}})}} />"),
+    );
+    assert_missing(
+        &helix("(fnc [{:keys [Button]}] ($ Button {:nope 1}))"),
+        "nope",
+    );
+    assert_contains(&helix("(fnc [p] {:wrap [x]} ($ Button {:a 1}))"), "a={1}");
+}
+
+#[test]
+fn element_macros_name_lowercase_and_qualified_components() {
+    let text = tsx(
+        r#"(ns app (:require ["p" :as p :refer [label]] [uix.core :as u]))
+                      (u/$ p/Item {:a 1}) (u/$ label "x")"#,
+    );
+    assert_contains(&text, "label as Cljs_label");
+    assert_contains(&text, "<p.Item a={1} />");
+    assert_contains(&text, "<Cljs_label>{\"x\"}</Cljs_label>");
+}
+
+#[test]
+fn element_macros_call_components_without_jsx() {
+    for library in ["uix.core", "helix.core"] {
+        let text = ts(&format!(
+            "(ns app (:require [\"p\" :refer [Button]] [{library} :refer [$]]))
+             ($ Button {{:& o :on-press 1}} \"a\")"
+        ));
+        assert_contains(
+            &text,
+            "Button({...({} as __CljsProps<typeof Button>), onPress: 1, children: \"a\"})",
+        );
+    }
+}
+
+// Exports
+
+/// The declarations emitted before the projected forms.
+fn exports(source: &str) -> String {
+    let text = tsx(source);
+    text.lines()
+        .filter(|line| line.contains("declare "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn exported_functions_declare_their_arities() {
+    for (source, expected) in [
+        (
+            "(defn ^:export foo-bar [a b] a)",
+            "export declare function foo_bar(a: any, b: any): any;",
+        ),
+        (
+            "(defn ^:export f \"doc\" {:a 1} [])",
+            "export declare function f(): any;",
+        ),
+        (
+            "(defn ^:export f [a & rest])",
+            "export declare function f(a: any, ...rest: any[]): any;",
+        ),
+        (
+            "(defn ^:export f [{:keys [a] :as o} [b] ^js c-d & {:keys [e]}])",
+            "export declare function f(p0: any, p1: any, c_d: any, ...p3: any[]): any;",
+        ),
+        (
+            "(defn ^:export f [_ _ this class p1 [x]])",
+            "export declare function f(_: any, __1: any, this$: any, class$: any, p1: any, p5: any): any;",
+        ),
+        (
+            "(defn ^:export f [p1 [x]])",
+            "export declare function f(p1: any, p1_1: any): any;",
+        ),
+        (
+            "(defn ^:export f ([a] a) ([a b] b) ([a b & c] c) {:doc \"d\"})",
+            "export declare function f(a: any): any;\n\
+             export declare function f(a: any, b: any): any;\n\
+             export declare function f(a: any, b: any, ...c: any[]): any;",
+        ),
+        ("(defn ^:export f)", "export declare const f: any;"),
+        (
+            "(s/defn ^:export f :- s/Int [a :- s/Int])",
+            "export declare const f: any;",
+        ),
+        (
+            "(defn ^:export f [a :- s/Int])",
+            "export declare const f: any;",
+        ),
+        (
+            "(defui ^:export app [props])",
+            "export declare const app: any;",
+        ),
+    ] {
+        assert_eq!(exports(source), expected, "{source}");
+    }
+}
+
+#[test]
+fn exported_values_have_literal_types() {
+    for (value, ty) in [
+        ("\"s\"", "string"),
+        ("\\a", "string"),
+        ("1/2", "number"),
+        ("-1", "number"),
+        ("false", "boolean"),
+        ("\"doc\" 1", "number"),
+        ("\"doc\" (f)", "any"),
+        ("nil", "any"),
+        (":k", "any"),
+        ("{:a 1}", "any"),
+        ("(fn [a] a)", "any"),
+        ("", "any"),
+    ] {
+        assert_eq!(
+            exports(&format!("(def ^:export my-val {value})")),
+            format!("export declare const my_val: {ty};"),
+            "{value}"
+        );
+    }
+    assert_eq!(
+        exports("(defonce ^:export state 1)"),
+        "export declare const state: number;"
+    );
+}
+
+#[test]
+fn export_metadata_is_read_wherever_the_reader_accepts_it() {
+    for source in [
+        "(defn ^:export f [])",
+        "(defn ^{:export true} f [])",
+        "(defn ^{:doc \"d\" :export true} f [])",
+        "(defn #^:export f [])",
+        "(defn ^js ^:export f [])",
+        "(defn ^:export ^js f [])",
+        "^:export (defn f [])",
+        "^{:export true} (defn f [])",
+        "(defn f {:export true} [])",
+        "(defn f \"doc\" {:export true} [])",
+        "(defn f ([]) {:export true})",
+        "#?(:cljs (defn ^:export f []))",
+        "(defn ^:export #_g f [])",
+    ] {
+        assert_eq!(
+            exports(source),
+            "export declare function f(): any;",
+            "{source}"
+        );
+    }
+    for source in [
+        "(defn f [])",
+        "(defn- ^:export f [])",
+        "^:export (defn- f [])",
+        "(defn ^{:export false} f [])",
+        "(defn ^:export f {:export false} [])",
+        "(defn ^{:export \"a.b\"} f [])",
+        "(defn ^:private f [])",
+        "(defn f [^:export a])",
+        "(defn f [a] {:export true})",
+        "(defmethod ^:export f :a [])",
+        "(let [] (defn ^:export f []))",
+        "#?(:clj (defn ^:export f []))",
+        "(comment (defn ^:export f []))",
+        "(defn ^:export ns/f [])",
+        "(foo ^:export f [])",
+    ] {
+        assert_eq!(exports(source), "", "{source}");
+    }
+}
+
+#[test]
+fn export_names_follow_the_clojurescript_compiler() {
+    for (name, munged) in [
+        ("foo-bar", "foo_bar"),
+        ("ok?", "ok_QMARK_"),
+        ("reset!", "reset_BANG_"),
+        ("a->b", "a__GT_b"),
+        ("*x*", "_STAR_x_STAR_"),
+        ("a+b'", "a_PLUS_b_SINGLEQUOTE_"),
+        ("<=", "_LT__EQ_"),
+        ("a|b%", "a_BAR_b_PERCENT_"),
+        ("default", "default$"),
+        ("int", "int$"),
+        ("constructor", "constructor$"),
+        ("é", "é"),
+    ] {
+        assert_eq!(
+            exports(&format!("(def ^:export {name} 1)")),
+            format!("export declare const {munged}: number;")
+        );
+    }
+}
+
+#[test]
+fn repeated_and_conflicting_exports_stay_valid() {
+    assert_eq!(
+        exports("(defn ^:export a-b [x]) (def ^:export a_b 1) (defn ^:export a-b [])"),
+        "export declare function a_b(x: any): any;"
+    );
+    assert_eq!(
+        exports("(def ^:export eval 1)"),
+        "declare const __cljs_export_eval: number; export { __cljs_export_eval as eval };"
+    );
+    assert_eq!(
+        exports(&format!("{BUTTON} (defn ^:export Button ([]) ([a]))")),
+        "declare function __cljs_export_Button(): any;\n\
+         declare function __cljs_export_Button(a: any): any; \
+         export { __cljs_export_Button as Button };"
+    );
+}
+
+#[test]
+fn exported_bodies_are_still_checked() {
+    assert_eq!(
+        form("(defn ^:export view [a] [:> Button {:a (.-b a)}]) (def ^:export x (Button view))"),
+        "export declare function view(a: any): any;\n\
+         export declare const x: any;\n\
+         { { const a: any = __cljs_any; __cljs_use(a); __cljs_use(<Button a={(a).b} />); } }\n\
+         { __cljs_use(Button(__cljs_any)); }\n"
+    );
+    // An export hides the JavaScript global with the same name.
+    let mut project = project(true);
+    project.options.js_globals = true;
+    let result = run(&project, "(js/fetch 1) (defn ^:export fetch [])");
+    assert_contains(body(&result), "globalThis.fetch(1)");
+}
+
+#[test]
+fn export_names_map_to_their_symbols() {
+    let source = "(defn ^:export add-items ([a] a) ([a [b]] b))\n^:export (def total 1)";
+    let result = run(&project(true), source);
+    let segments: Vec<_> = result
+        .mappings
+        .iter()
+        .take(6)
+        .map(|segment| {
+            (
+                &result.text[segment.virtual_start..segment.virtual_start + segment.virtual_length],
+                segment.original_start,
+                segment.kind,
+                segment.features,
+            )
+        })
+        .collect();
+    assert_eq!(
+        segments,
+        [
+            ("add_items", 15, SpanMapKind::Alias, 9),
+            ("a", 27, SpanMapKind::Verbatim, 0),
+            ("add_items", 15, SpanMapKind::Alias, 9),
+            ("a", 35, SpanMapKind::Verbatim, 0),
+            ("p1", 37, SpanMapKind::Atom, 0),
+            ("total", 60, SpanMapKind::Verbatim, 9),
+        ]
+    );
+}
+
 // Interop
 
 #[test]
@@ -1000,6 +1492,50 @@ fn suppression_comments_cover_the_next_form() {
 }
 
 #[test]
+fn suppression_comments_cover_macro_elements() {
+    let ignore = "; @cljsound-ts-ignore reason";
+    for library in ["uix.core", "helix.core"] {
+        let covered = |form: &str| {
+            let source = format!(
+                "(ns app (:require [\"p\" :refer [Button]] [{library} :refer [$]]))\n{form}"
+            );
+            let result = run(&project(true), &source);
+            let directives = &result.diagnostic_directives.directives;
+            let found: Vec<_> = directives
+                .iter()
+                .filter(|directive| directive.original_length > 0)
+                .map(|directive| &result.text[directive.virtual_start..directive.virtual_end])
+                .collect();
+            assert_eq!(found.len(), 1, "{form}: {found:?}");
+            found[0].to_owned()
+        };
+        for (form, expected) in [
+            (
+                format!("($ :div\n {ignore}\n ($ Button {{:a 1}}))"),
+                "<Button a={1} />",
+            ),
+            (format!("($ Button {{:a 1\n {ignore}\n :b 2}})"), " b={2}"),
+            (
+                format!("($ Button {{:a 1\n {ignore}\n :& (.-b Button)}})"),
+                "__cljs_use((Button).b)",
+            ),
+            (
+                format!("($ Button (cond-> o t\n {ignore}\n (assoc :a 1 :b 2)))"),
+                " a={1} b={2}",
+            ),
+        ] {
+            assert_eq!(covered(&form), expected);
+        }
+        assert_contains(
+            &covered(&format!(
+                "{ignore}\n(defn ^:export f [] ($ Button {{:a 1}}))"
+            )),
+            "<Button a={1} />",
+        );
+    }
+}
+
+#[test]
 fn expect_comments_are_kept_and_the_outermost_wins() {
     let found = suppressions("; @cljsound-ts-expect-error\n(Button)");
     assert_eq!(found[0].2, DirectivePolicy::Expect);
@@ -1022,16 +1558,68 @@ const SAMPLE: &str = r#"(ns app.é "日本"
 (defmethod m [:a] [_] (case x ("a" "b") (js/fetch) nil))
 "#;
 
+const ELEMENT_SAMPLE: &str = r#"(ns app.é
+  (:require ["ui" :as ui :refer [Button label]] [uix.core :as uix :refer [$]]
+            [helix.core :as hx :refer [$ fnc] :rename {$ el}]))
+(defn ^:export view-é? "doc" {:a 1} [{:keys [class] :as opts} _ _ & [x]]
+  ($ :div {:on-clik #(f %)} ; @cljsound-ts-ignore
+    ($ Button (cond-> {:class "é" :& [opts {:b 1}]} x (assoc :style {:z-index 1})) (fn [^js s] (.-z s)))
+    (uix/$ label {:a 1} x) (->> x (el ui/Item {& opts :c :k ; @cljsound-ts-expect-error
+      :d (fnc [p] (hx/$ Button p))}))))
+^{:export true} (defn eval ([a] a) ([a b & c] b))
+(def ^{:export true :b 1} Button "日本" 1/2)
+(defonce ^:export #_x int nil)
+"#;
+
+fn check_incomplete(sample: &str, jsx: bool) {
+    let project = project(jsx);
+    for (index, c) in sample.char_indices() {
+        run(&project, &sample[..index]);
+        let mut without = sample.to_owned();
+        without.replace_range(index..index + c.len_utf8(), "");
+        run(&project, &without);
+    }
+}
+
 #[test]
 fn incomplete_buffers_keep_valid_mappings() {
-    for jsx in [true, false] {
-        let project = project(jsx);
-        for (index, c) in SAMPLE.char_indices() {
-            run(&project, &SAMPLE[..index]);
-            let mut without = SAMPLE.to_owned();
-            without.replace_range(index..index + c.len_utf8(), "");
-            run(&project, &without);
-        }
+    check_incomplete(SAMPLE, true);
+}
+
+#[test]
+fn incomplete_buffers_keep_valid_mappings_without_jsx() {
+    check_incomplete(SAMPLE, false);
+}
+
+#[test]
+fn incomplete_elements_and_exports_keep_valid_mappings() {
+    check_incomplete(ELEMENT_SAMPLE, true);
+}
+
+#[test]
+fn incomplete_elements_and_exports_keep_valid_mappings_without_jsx() {
+    check_incomplete(ELEMENT_SAMPLE, false);
+}
+
+#[test]
+fn keys_without_a_name_are_not_props() {
+    let text = form("[:> Button {:a 1 : :k ; unfinished\n :b 2 \"\" 3}]");
+    assert_contains(&text, " a={1} b={2} ");
+    assert_missing(&text, " ={");
+}
+
+#[test]
+fn elements_and_exports_combine_in_one_file() {
+    let text = tsx(ELEMENT_SAMPLE);
+    for expected in [
+        "export declare function view_é_QMARK_(p0: any, _: any, __1: any, ...p3: any[]): any;",
+        "export { __cljs_export_eval as eval };",
+        "export { __cljs_export_Button as Button };",
+        "export declare const int$: any;",
+        "<Button {...({} as __CljsProps<typeof Button>)}",
+        "<ui.Item {...({} as __CljsProps<typeof ui.Item>)}",
+    ] {
+        assert_contains(&text, expected);
     }
 }
 
@@ -1064,6 +1652,17 @@ fn deeply_nested_forms_are_bounded() {
             close.repeat(depth)
         );
         assert_contains(body(&run(&project(true), &source)), "Button");
+    }
+    for (open, close) in [
+        ("($ Button {} ", ")"),
+        ("($ Button {:a ", "})"),
+        ("($ Button {:& ", "})"),
+        ("($ :div ", ")"),
+        ("(->> x ($ Button ", "))"),
+    ] {
+        let source = format!("{}Button{}", open.repeat(depth), close.repeat(depth));
+        assert_contains(&uix(&source), "Button");
+        assert_contains(&helix(&source), "Button");
     }
     let patterns = format!("(defn f [{}a{}] a)", "[".repeat(depth), "]".repeat(depth));
     assert_contains(&tsx(&patterns), "const a: any");

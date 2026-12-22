@@ -302,7 +302,7 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
 
 ## TypeScript content mapper (ClojureScript)
 
-`cljsound content-mapper` implements the TypeScript 7.1 content mapper protocol over stdio. `tsc` and the TypeScript language server can then check npm imports, Reagent `[:> Component props ...]` elements, and JavaScript interop in `.cljs` and `.cljc` files against the `.d.ts` files in `node_modules`:
+`cljsound content-mapper` implements the TypeScript 7.1 content mapper protocol over stdio. `tsc` and the TypeScript language server can then check npm imports, Reagent `[:> Component props ...]` elements, UIx and Helix `($ Component props ...)` elements, and JavaScript interop in `.cljs` and `.cljc` files against the `.d.ts` files in `node_modules`:
 
 ```text
 $ tsc --runExternalCode --noEmit
@@ -317,6 +317,19 @@ Install `cljsound` on `PATH` (or set `CLJSOUND_CLI`), add `cljsound-content-mapp
   "contentMappers": [{ "package": "cljsound-content-mapper", "options": { "jsGlobals": true } }],
   "include": ["src/**/*.cljs", "src/**/*.cljc"]
 }
+```
+
+UIx and Helix elements are found through the `:require` of `uix.core` or `helix.core`, so other uses of `$` are left alone. The `reagent`, `uix`, and `helix` options (default `true`) turn each syntax off.
+
+TypeScript files can also import `^:export` vars. Add the `.ts` files to `include`, and names, arities, and literal constants are checked, with go to definition into the `.cljs` file:
+
+```clojure
+(defn ^:export add-items [a b] (+ a b)) ; src/app/util.cljs
+```
+
+```ts
+import { add_items } from "./app/util.cljs";
+add_items(1); // error TS2554: Expected 2 arguments, but got 1.
 ```
 
 `; @cljsound-ts-ignore` and `; @cljsound-ts-expect-error` suppress errors in the next form. The mapper only parses source, and its results are outside the Lean proofs. See [docs/content-mapper.md](docs/content-mapper.md) for prerequisites, options, and the projection rules.

@@ -52,12 +52,13 @@ pub fn simple_symbol<'a>(source: &'a str, node: Node<'_>) -> Option<&'a str> {
         .map(|sym| sym.name)
 }
 
-/// The name of a keyword, without its colon or namespace.
+/// The name of a keyword, without its colon or namespace. A lone colon in an
+/// unfinished form has none.
 pub fn keyword<'a>(source: &'a str, node: Node<'_>) -> Option<&'a str> {
     if node.kind() != "kwd_lit" {
         return None;
     }
-    Some(text(source, node.child_by_field_name("name")?))
+    Some(text(source, node.child_by_field_name("name")?)).filter(|name| !name.is_empty())
 }
 
 /// Like [`keyword`], but only for keywords without a namespace.
@@ -159,6 +160,36 @@ pub fn has_metadata(node: Node<'_>) -> bool {
     node.child_by_field_name("meta").is_some() || node.child_by_field_name("old_meta").is_some()
 }
 
+/// The symbol that heads a list.
+pub fn head<'a>(source: &'a str, form: Node<'_>) -> Option<Symbol<'a>> {
+    if form.kind() != "list_lit" {
+        return None;
+    }
+    symbol(source, *values(source, form).first()?)
+}
+
+/// Whether a metadata map sets `name` to `true`, or `None` without that key.
+pub fn flag(source: &str, map: Node<'_>, name: &str) -> Option<bool> {
+    values(source, map)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .find(|pair| simple_keyword(source, pair[0]) == Some(name))
+        .map(|pair| text(source, pair[1]) == "true")
+}
+
+/// Whether the metadata written before `node` sets `name` to `true`. The first
+/// entry wins, because the reader merges outer metadata over inner metadata.
+pub fn metadata_flag(source: &str, node: Node<'_>, name: &str) -> Option<bool> {
+    node.children(&mut node.walk())
+        .filter(|child| matches!(child.kind(), "meta_lit" | "old_meta_lit"))
+        .filter_map(|meta| values(source, meta).first().copied())
+        .find_map(|value| match value.kind() {
+            "map_lit" => flag(source, value, name),
+            _ => (simple_keyword(source, value) == Some(name)).then_some(true),
+        })
+}
+
 /// Top-level forms. Complete forms inside a recovery node are kept so an
 /// unfinished form does not hide the rest of the buffer.
 pub fn top_forms<'t>(source: &str, root: Node<'t>) -> Vec<Node<'t>> {
@@ -212,19 +243,112 @@ pub struct Suppression {
     pub range: Range<usize>,
 }
 
+/// A library that creates React elements, each with its own props syntax.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Library {
+    Reagent,
+    Uix,
+    Helix,
+}
+
+/// Names through which a file reaches the macros of `uix.core` and `helix.core`.
+#[derive(Default)]
+pub struct Macros<'a> {
+    /// Namespace aliases, and the namespaces themselves.
+    pub aliases: HashMap<&'a str, Library>,
+    /// Referred names with the names they have in the library.
+    pub refers: HashMap<&'a str, (Library, &'a str)>,
+}
+
+impl<'a> Macros<'a> {
+    pub fn collect(source: &'a str, namespaces: &[Node<'_>], uix: bool, helix: bool) -> Self {
+        let mut macros = Self::default();
+        for clause in namespaces.iter().flat_map(|ns| values(source, *ns)) {
+            if clause.kind() != "list_lit" {
+                continue;
+            }
+            if let [head, specs @ ..] = &values(source, clause)[..]
+                && matches!(
+                    simple_keyword(source, *head),
+                    Some("require" | "require-macros")
+                )
+            {
+                for spec in specs {
+                    macros.require(source, *spec, uix, helix);
+                }
+            }
+        }
+        macros
+    }
+
+    fn require(&mut self, source: &'a str, spec: Node<'_>, uix: bool, helix: bool) {
+        let items = match spec.kind() {
+            "vec_lit" => values(source, spec),
+            _ => vec![spec],
+        };
+        let Some((module, options)) = items.split_first() else {
+            return;
+        };
+        let (name, library) = match simple_symbol(source, *module) {
+            Some(name @ "uix.core") if uix => (name, Library::Uix),
+            Some(name @ "helix.core") if helix => (name, Library::Helix),
+            _ => return,
+        };
+        self.aliases.insert(name, library);
+        let options = options.as_chunks::<2>().0;
+        let renames: Vec<_> = options
+            .iter()
+            .filter(|pair| simple_keyword(source, pair[0]) == Some("rename"))
+            .flat_map(|pair| values(source, pair[1]))
+            .collect();
+        for [option, value] in options {
+            match simple_keyword(source, *option) {
+                Some("as") => {
+                    self.aliases
+                        .extend(simple_symbol(source, *value).map(|alias| (alias, library)));
+                }
+                Some("refer" | "refer-macros") => {
+                    for name in values(source, *value) {
+                        let Some(name) = simple_symbol(source, name) else {
+                            continue;
+                        };
+                        let local = renames
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .find(|pair| simple_symbol(source, pair[0]) == Some(name))
+                            .and_then(|pair| simple_symbol(source, pair[1]));
+                        self.refers.insert(local.unwrap_or(name), (library, name));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The library and name of the macro a symbol means when nothing hides it.
+    pub fn resolve(&self, sym: &Symbol<'a>) -> Option<(Library, &'a str)> {
+        match &sym.namespace {
+            Some((namespace, _)) => Some((*self.aliases.get(namespace)?, sym.name)),
+            None => self.refers.get(sym.name).copied(),
+        }
+    }
+}
+
 /// Facts that need a pass over the whole file before projection.
 #[derive(Default)]
 pub struct Facts<'a> {
     /// Suppressions by the id of the node they precede.
     pub suppressions: HashMap<usize, Suppression>,
-    /// Unqualified symbols in the component position of `[:> Comp ...]`.
+    /// Unqualified symbols in the component position of `[:> Comp ...]` and
+    /// `($ Comp ...)`.
     pub components: HashSet<&'a str>,
     /// Names defined at the top level, which hide `cljs.core` macros and functions.
     pub definitions: HashSet<&'a str>,
 }
 
 impl<'a> Facts<'a> {
-    pub fn collect(source: &'a str, root: Node<'_>) -> Self {
+    pub fn collect(source: &'a str, root: Node<'_>, macros: &Macros<'a>) -> Self {
         let mut facts = Self::default();
         walk(root, |node| match node.kind() {
             "comment" => {
@@ -239,6 +363,15 @@ impl<'a> Facts<'a> {
             "vec_lit" => {
                 if let [marker, component, ..] = values(source, node)[..]
                     && simple_keyword(source, marker) == Some(">")
+                    && let Some(name) = simple_symbol(source, component)
+                {
+                    facts.components.insert(name);
+                }
+            }
+            "list_lit" => {
+                if let [head, component, ..] = values(source, node)[..]
+                    && let Some(head) = symbol(source, head)
+                    && let Some((_, "$")) = macros.resolve(&head)
                     && let Some(name) = simple_symbol(source, component)
                 {
                     facts.components.insert(name);

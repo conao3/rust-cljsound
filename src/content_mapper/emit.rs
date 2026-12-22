@@ -186,7 +186,9 @@ impl Code {
     }
 }
 
-/// Rewrites a ClojureScript name the way the compiler munges it.
+/// Rewrites a ClojureScript name the way the compiler munges it. The words are
+/// those of `CHAR_MAP` in `cljs.core`. Other characters that JavaScript
+/// identifiers cannot hold, which ClojureScript leaves alone, are escaped.
 pub fn munge(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
@@ -206,6 +208,15 @@ pub fn munge(name: &str) -> String {
             ':' => "_COLON_",
             '#' => "_SHARP_",
             '\'' => "_SINGLEQUOTE_",
+            '"' => "_DOUBLEQUOTE_",
+            '~' => "_TILDE_",
+            '@' => "_CIRCA_",
+            '^' => "_CARET_",
+            '{' => "_LBRACE_",
+            '}' => "_RBRACE_",
+            '[' => "_LBRACK_",
+            ']' => "_RBRACK_",
+            '\\' => "_BSLASH_",
             c if c == '_' || c == '$' || c.is_ascii_alphanumeric() => {
                 out.push(c);
                 continue;
@@ -222,6 +233,81 @@ pub fn munge(name: &str) -> String {
         out.push_str(word);
     }
     out
+}
+
+/// The JavaScript name of a ClojureScript var, where the compiler also appends
+/// `$` to its own list of reserved words (`js-reserved` in `cljs.analyzer`).
+pub fn var_name(name: &str) -> String {
+    let mut ident = munge(name);
+    if matches!(
+        ident.as_str(),
+        "arguments"
+            | "abstract"
+            | "await"
+            | "boolean"
+            | "break"
+            | "byte"
+            | "case"
+            | "catch"
+            | "char"
+            | "class"
+            | "const"
+            | "constructor"
+            | "continue"
+            | "debugger"
+            | "default"
+            | "delete"
+            | "do"
+            | "double"
+            | "else"
+            | "enum"
+            | "export"
+            | "extends"
+            | "final"
+            | "finally"
+            | "float"
+            | "for"
+            | "function"
+            | "goto"
+            | "if"
+            | "implements"
+            | "import"
+            | "in"
+            | "instanceof"
+            | "int"
+            | "interface"
+            | "let"
+            | "long"
+            | "methods"
+            | "native"
+            | "new"
+            | "null"
+            | "package"
+            | "private"
+            | "protected"
+            | "public"
+            | "return"
+            | "short"
+            | "static"
+            | "super"
+            | "switch"
+            | "synchronized"
+            | "this"
+            | "throw"
+            | "throws"
+            | "transient"
+            | "try"
+            | "typeof"
+            | "var"
+            | "void"
+            | "volatile"
+            | "while"
+            | "with"
+            | "yield"
+    ) {
+        ident.push('$');
+    }
+    ident
 }
 
 /// A munged name that is safe to declare in a strict-mode ES module.

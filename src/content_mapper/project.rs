@@ -4,14 +4,15 @@
 //! becomes `__cljs_use(...)` over its subforms, which has type `any` but still
 //! checks interop nested inside it.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::cljs::{self, Facts, Symbol, simple_keyword, symbol, values};
+use super::cljs::{self, Facts, Library, Macros, Symbol, simple_keyword, symbol, values};
 use super::emit::{
     ANY, Code, JSX_PRAGMA, PRELUDE, attribute_name, binding_name, is_reserved, munge, number,
-    object_key, prop_name, quote,
+    object_key, prop_name, quote, var_name,
 };
 use super::protocol::SpanMapKind::{Alias, Atom};
 
@@ -23,6 +24,8 @@ pub struct Settings {
     /// Emit JSX rather than direct component calls.
     pub jsx: bool,
     pub reagent: bool,
+    pub uix: bool,
+    pub helix: bool,
     pub js_globals: bool,
 }
 
@@ -68,8 +71,8 @@ struct Parameters<'a> {
 }
 
 /// Props collected for one component element.
-#[derive(Default)]
 struct Props {
+    library: Library,
     /// Some props come from a value the projection cannot see.
     partial: bool,
     names: Vec<String>,
@@ -78,12 +81,30 @@ struct Props {
     uses: Vec<Code>,
 }
 
+impl Props {
+    fn new(library: Library) -> Self {
+        Self {
+            library,
+            partial: false,
+            names: Vec::new(),
+            entries: Vec::new(),
+            uses: Vec::new(),
+        }
+    }
+}
+
 pub fn project(source: &str, root: Node<'_>, settings: Settings) -> Code {
+    let (namespaces, forms): (Vec<_>, Vec<_>) = cljs::top_forms(source, root)
+        .into_iter()
+        .partition(|form| cljs::head(source, *form).is_some_and(|head| head.name == "ns"));
+    let macros = Macros::collect(source, &namespaces, settings.uix, settings.helix);
     let mut projector = Projector {
         source,
         settings,
-        facts: Facts::collect(source, root),
+        facts: Facts::collect(source, root, &macros),
+        macros,
         bindings: Vec::new(),
+        exports: HashSet::new(),
         depth: 0,
     };
     let mut out = Code::default();
@@ -91,12 +112,14 @@ pub fn project(source: &str, root: Node<'_>, settings: Settings) -> Code {
         out.push(JSX_PRAGMA);
     }
     out.push_ignored(PRELUDE);
-    let forms = cljs::top_forms(source, root);
-    let (namespaces, forms): (Vec<_>, Vec<_>) = forms
-        .into_iter()
-        .partition(|form| projector.head(*form).is_some_and(|head| head.name == "ns"));
     for namespace in namespaces {
         projector.imports(namespace, &mut out);
+    }
+    for form in &forms {
+        if let Some(code) = projector.export(*form) {
+            out.append(code);
+            out.push("\n");
+        }
     }
     for form in forms {
         projector.top_level(form, &mut out);
@@ -108,8 +131,11 @@ struct Projector<'a> {
     source: &'a str,
     settings: Settings,
     facts: Facts<'a>,
+    macros: Macros<'a>,
     /// Names in scope, innermost last.
     bindings: Vec<Binding>,
+    /// Module exports. Forms never refer to them, since a var has type `any`.
+    exports: HashSet<String>,
     depth: usize,
 }
 
@@ -125,7 +151,7 @@ impl<'a> Projector<'a> {
     }
 
     fn is_visible(&self, ident: &str) -> bool {
-        self.bindings.iter().any(|binding| binding.ident == ident)
+        self.exports.contains(ident) || self.bindings.iter().any(|binding| binding.ident == ident)
     }
 
     /// Declares a name under an identifier no visible binding uses. Shadowing
@@ -221,10 +247,16 @@ impl<'a> Projector<'a> {
     }
 
     fn head(&self, form: Node<'a>) -> Option<Symbol<'a>> {
-        if form.kind() != "list_lit" {
-            return None;
-        }
-        symbol(self.source, *values(self.source, form).first()?)
+        cljs::head(self.source, form)
+    }
+
+    /// The UIx or Helix macro a symbol means, unless something in scope hides it.
+    fn element_macro(&self, sym: &Symbol<'a>) -> Option<(Library, &'a str)> {
+        let hidden = match &sym.namespace {
+            Some((alias, _)) => self.lookup(alias).is_some(),
+            None => self.lookup(sym.name).is_some() || self.facts.definitions.contains(sym.name),
+        };
+        self.macros.resolve(sym).filter(|_| !hidden)
     }
 
     /// The name of a core macro or function, unless something in scope hides it.
@@ -411,6 +443,134 @@ impl<'a> Projector<'a> {
             base.insert_str(0, "Cljs_");
         }
         self.declare(name, &base, true)
+    }
+
+    // Exports
+
+    /// Declares the var a top-level form exports with `^:export`. Forms that
+    /// export the same name again are skipped, as TypeScript rejects them.
+    fn export(&mut self, form: Node<'a>) -> Option<Code> {
+        let source = self.source;
+        let head = self.head(form)?;
+        if !is_definition(head.name) || head.name.ends_with("defn-") || head.name == "defmethod" {
+            return None;
+        }
+        let items = values(source, form);
+        let [_, name, tail @ ..] = &items[..] else {
+            return None;
+        };
+        let sym = symbol(source, *name).filter(|sym| sym.namespace.is_none())?;
+        let is_defn = self.core(&head) == Some(("defn", true));
+        // `defn` merges attribute maps before or after its arities into the
+        // metadata of the name.
+        let flag = tail
+            .split(|form| form.kind() == "vec_lit")
+            .next()
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .filter(|form| is_defn && form.kind() == "map_lit")
+            .find_map(|form| cljs::flag(source, *form, "export"))
+            .or_else(|| cljs::metadata_flag(source, *name, "export"))
+            .or_else(|| cljs::metadata_flag(source, form, "export"));
+        if flag != Some(true) || sym.name.contains('.') {
+            return None;
+        }
+
+        let external = var_name(sym.name);
+        // An import may hold the name, and TypeScript cannot declare some names
+        // that ClojureScript can. Exporting a renamed declaration allows both.
+        let renamed =
+            is_reserved(&external) || external.starts_with("__cljs_") || self.is_visible(&external);
+        if !self.exports.insert(external.clone()) {
+            return None;
+        }
+        let ident = if renamed {
+            format!("__cljs_export_{external}")
+        } else {
+            external.clone()
+        };
+        let keyword = if renamed { "declare" } else { "export declare" };
+        let signatures = if is_defn { self.signatures(tail) } else { None };
+        let mut code = Code::default();
+        for signature in signatures.unwrap_or_default() {
+            code.push(if code.text.is_empty() { "" } else { "\n" });
+            code.push(&format!("{keyword} function "));
+            code.push_mapped(source, &ident, sym.range.clone(), Alias);
+            code.append(signature);
+        }
+        if code.text.is_empty() {
+            let value = match (head.name, tail) {
+                ("def", [doc, value]) if doc.kind() == "str_lit" => Some(value),
+                ("def" | "defonce", [value]) => Some(value),
+                _ => None,
+            };
+            let ty = match value.map(Node::kind) {
+                Some("str_lit" | "char_lit") => "string",
+                Some("num_lit") => "number",
+                Some("bool_lit") => "boolean",
+                _ => "any",
+            };
+            code.push(&format!("{keyword} const "));
+            code.push_mapped(source, &ident, sym.range.clone(), Alias);
+            code.push(&format!(": {ty};"));
+        }
+        if renamed {
+            code.push(&format!(" export {{ {ident} as "));
+            code.push_mapped(source, &external, sym.range, Alias);
+            code.push(" };");
+        }
+        Some(code)
+    }
+
+    /// One signature per arity of a `defn` tail, or `None` for other syntax.
+    fn signatures(&self, tail: &[Node<'a>]) -> Option<Vec<Code>> {
+        if let Some(params) = tail.iter().find(|form| form.kind() == "vec_lit") {
+            return Some(vec![self.signature(*params)?]);
+        }
+        tail.iter()
+            .filter(|form| !matches!(form.kind(), "str_lit" | "map_lit"))
+            .map(|form| self.signature(self.arity_parts(*form)?.0))
+            .collect()
+    }
+
+    /// `(a: any, ...rest: any[]): any;` for a parameter vector. The names only
+    /// document the call and locate its diagnostics.
+    fn signature(&self, params: Node<'a>) -> Option<Code> {
+        let mut names: Vec<String> = Vec::new();
+        let mut code = Code::raw("(");
+        let mut rest = false;
+        for param in values(self.source, params) {
+            let sym = symbol(self.source, param);
+            match (&sym, param.kind()) {
+                (Some(sym), _) if sym.name == "&" => {
+                    rest = true;
+                    continue;
+                }
+                (Some(_), _) | (_, "vec_lit" | "map_lit") => {}
+                _ => return None,
+            }
+            let (base, range) = match sym {
+                Some(sym) => (binding_name(sym.name), sym.range),
+                None => (format!("p{}", names.len()), delimiters(param).0),
+            };
+            let mut name = base.clone();
+            let mut suffix = 1;
+            while names.contains(&name) {
+                name = format!("{base}_{suffix}");
+                suffix += 1;
+            }
+            code.push(if names.is_empty() { "" } else { ", " });
+            code.push(if rest { "..." } else { "" });
+            code.push_anchor(self.source, &name, range);
+            code.push(if rest { ": any[]" } else { ": any" });
+            names.push(name);
+            if rest {
+                break;
+            }
+        }
+        code.push("): any;");
+        Some(code)
     }
 
     // Statements
@@ -802,6 +962,19 @@ impl<'a> Projector<'a> {
         let Some(sym) = symbol(self.source, *head) else {
             return self.used_items(items);
         };
+        match self.element_macro(&sym) {
+            Some((library, "$")) => return self.macro_element(library, items),
+            // The parameters of Helix's anonymous component macro hide imports.
+            Some((Library::Helix, "fnc")) => {
+                let args = values(self.source, node);
+                if args.len() == items.len()
+                    && let Some(code) = self.function(&args[1..], Standalone, node)
+                {
+                    return code;
+                }
+            }
+            _ => {}
+        }
         if let Some(code) = self.interop(&sym, &items) {
             return code.build(self, items);
         }
@@ -1400,7 +1573,7 @@ impl<'a> Projector<'a> {
         })
     }
 
-    // Reagent elements
+    // React elements
 
     /// Projects a form whose collection receives more items at runtime.
     fn extended(&mut self, node: Node<'a>) -> Code {
@@ -1422,41 +1595,90 @@ impl<'a> Projector<'a> {
         if simple_keyword(self.source, *marker) != Some(">") {
             return None;
         }
-        let sym = symbol(self.source, *component)?;
-        if !self.root(&sym)?.import {
-            return None;
-        }
-        let tag = self.reference(&sym)?;
+        let tag = self.component(*component)?;
+        let extended = extended
+            || cljs::has_metadata(node)
+                && match rest {
+                    [] => true,
+                    [first] => !self.is_child(*first),
+                    _ => false,
+                };
+        Some(self.element_with(Library::Reagent, tag, *component, rest, extended))
+    }
 
-        let mut props = Props::default();
-        let mut children = rest;
+    /// The tag of an element whose props TypeScript declares.
+    fn component(&self, node: Node<'a>) -> Option<Code> {
+        let sym = symbol(self.source, node)?;
+        self.root(&sym)
+            .filter(|binding| binding.import)
+            .and_then(|_| self.reference(&sym))
+    }
+
+    /// `($ Comp props? ...children)` of UIx or Helix. DOM tags and components
+    /// written in ClojureScript have no declared props, so only the forms inside
+    /// their elements are checked.
+    fn macro_element(&mut self, library: Library, items: Vec<Item<'a>>) -> Code {
+        let Some((component, tag)) = items.get(1).and_then(|item| match item {
+            Item::Form(node) => Some((*node, self.component(*node)?)),
+            Item::Threaded(_) => None,
+        }) else {
+            return self.used_items(items);
+        };
+        let mut args = Vec::new();
+        let mut threaded = Vec::new();
+        for item in items.into_iter().skip(2) {
+            match item {
+                Item::Form(node) => args.push(node),
+                Item::Threaded(code) => threaded.push(code),
+            }
+        }
+        if threaded.is_empty() {
+            return self.element_with(library, tag, component, &args, false);
+        }
+        // `->>` inserts the last child, or possibly the props of a bare element.
+        threaded.push(if args.is_empty() {
+            tag
+        } else {
+            self.element_with(library, tag, component, &args, true)
+        });
+        Code::used(threaded)
+    }
+
+    fn element_with(
+        &mut self,
+        library: Library,
+        tag: Code,
+        component: Node<'a>,
+        args: &[Node<'a>],
+        open_children: bool,
+    ) -> Code {
+        let mut props = Props::new(library);
+        let mut children = args;
         let mut braces = (component.byte_range(), component.byte_range());
-        if let Some((first, rest)) = rest.split_first() {
+        if let Some((first, rest)) = args.split_first() {
             if first.kind() == "nil_lit" {
                 children = rest;
             } else if first.kind() == "map_lit" {
                 braces = delimiters(*first);
                 self.props(*first, &mut props);
                 children = rest;
-            } else if !self.is_child(*first) {
+            } else if self.is_props(library, *first) {
                 props.partial = true;
                 self.props(*first, &mut props);
                 children = rest;
             }
         }
-
-        let open_children = extended || (children.is_empty() && cljs::has_metadata(node));
         let children: Vec<_> = match children {
             [render] if !open_children && is_function(self.core_head(*render), *render) => {
                 vec![self.form(*render, Contextual)]
             }
             _ => children.iter().map(|child| self.child(*child)).collect(),
         };
-        Some(if self.settings.jsx {
+        if self.settings.jsx {
             jsx_element(tag, props, children, open_children)
         } else {
             self.component_call(tag, props, children, open_children, braces)
-        })
+        }
     }
 
     fn component_call(
@@ -1503,20 +1725,36 @@ impl<'a> Projector<'a> {
         }
     }
 
+    /// Whether a form after the component other than a map literal may be props.
+    /// The Helix macro reads only literals as props, so a call that visibly
+    /// builds a map is a mistake there and still worth checking.
+    fn is_props(&self, library: Library, node: Node<'a>) -> bool {
+        match library {
+            Library::Helix => self.builds_map(node),
+            Library::Reagent | Library::Uix => !self.is_child(node),
+        }
+    }
+
+    fn builds_map(&self, node: Node<'a>) -> bool {
+        matches!(
+            self.core_head(node),
+            Some("assoc" | "dissoc" | "merge" | "cond->" | "select-keys")
+        )
+    }
+
     /// Whether the form after the component can only be a child, not props.
     fn is_child(&self, node: Node<'a>) -> bool {
         match node.kind() {
             "vec_lit" | "str_lit" | "char_lit" | "num_lit" | "bool_lit" | "kwd_lit"
             | "anon_fn_lit" => true,
             "list_lit" => {
+                if let Some((_, "$")) = self.head(node).and_then(|sym| self.element_macro(&sym)) {
+                    return true;
+                }
                 let branches_to_props = || {
-                    values(self.source, node).into_iter().any(|arg| {
-                        arg.kind() == "map_lit"
-                            || matches!(
-                                self.core_head(arg),
-                                Some("assoc" | "dissoc" | "merge" | "cond->" | "select-keys")
-                            )
-                    })
+                    values(self.source, node)
+                        .into_iter()
+                        .any(|arg| arg.kind() == "map_lit" || self.builds_map(arg))
                 };
                 matches!(
                     self.core_head(node),
@@ -1632,18 +1870,25 @@ impl<'a> Projector<'a> {
     fn prop_pairs(&mut self, pairs: &[Node<'a>], props: &mut Props) {
         for pair in pairs.as_chunks::<2>().0 {
             let (key_node, value) = (pair[0], pair[1]);
+            if self.is_spread(props.library, key_node) {
+                self.spread(key_node, value, props);
+                continue;
+            }
             let Some(key) = cljs::static_key(self.source, key_node) else {
                 props.partial = true;
                 props.uses.push(self.used(pair));
                 continue;
             };
-            let Some(value) = self.prop_value(value) else {
-                continue;
+            let name = match (props.library, key.as_str()) {
+                _ if key_node.kind() != "kwd_lit" => key.clone(),
+                (Library::Uix, "class-id") => "classID".to_owned(),
+                (Library::Uix, "item-id") => "itemID".to_owned(),
+                _ => prop_name(&key),
             };
-            let name = if key_node.kind() == "kwd_lit" {
-                prop_name(&key)
-            } else {
-                key.clone()
+            // Only Reagent converts maps other than styles to JavaScript objects.
+            let converted = props.library == Library::Reagent || name == "style";
+            let Some(value) = self.prop_value(value, converted) else {
+                continue;
             };
             let emitted = if self.settings.jsx {
                 attribute_name(&name)
@@ -1653,6 +1898,7 @@ impl<'a> Projector<'a> {
             // A later `assoc` may legitimately replace an earlier value, which
             // JSX rejects as a duplicate. React's own `key` is not a prop.
             let is_prop = !props.names.contains(&name)
+                && !emitted.is_empty()
                 && !key.starts_with('-')
                 && !(self.settings.jsx && emitted.starts_with(|c: char| c.is_ascii_digit()))
                 && (self.settings.jsx || name != "key");
@@ -1682,8 +1928,36 @@ impl<'a> Projector<'a> {
         }
     }
 
-    /// A value after Reagent's conversion to JavaScript, or `None` for nil.
-    fn prop_value(&mut self, node: Node<'a>) -> Option<Code> {
+    /// `{:& props}` in UIx, and also `{& props}` in Helix.
+    fn is_spread(&self, library: Library, key: Node<'a>) -> bool {
+        match library {
+            Library::Reagent => false,
+            Library::Uix => simple_keyword(self.source, key) == Some("&"),
+            Library::Helix => {
+                simple_keyword(self.source, key) == Some("&")
+                    || cljs::simple_symbol(self.source, key) == Some("&")
+            }
+        }
+    }
+
+    /// Props spread into a map literal. UIx also takes a vector of them.
+    fn spread(&mut self, key: Node<'a>, value: Node<'a>, props: &mut Props) {
+        props.partial = true;
+        if self.facts.suppressions.contains_key(&key.id()) {
+            let code = self.used(&[value]);
+            props.uses.push(self.suppressed(key, code));
+        } else if props.library == Library::Uix && value.kind() == "vec_lit" {
+            for value in values(self.source, value) {
+                self.props(value, props);
+            }
+        } else {
+            self.props(value, props);
+        }
+    }
+
+    /// A value after its conversion to JavaScript, or `None` for nil. A map
+    /// that is not `converted` reaches the component as a ClojureScript map.
+    fn prop_value(&mut self, node: Node<'a>, converted: bool) -> Option<Code> {
         let source = self.source;
         match node.kind() {
             "nil_lit" => return None,
@@ -1695,7 +1969,8 @@ impl<'a> Projector<'a> {
             _ => {}
         }
         let pairs = values(source, node);
-        let is_static = node.kind() == "map_lit"
+        let is_static = converted
+            && node.kind() == "map_lit"
             && pairs
                 .as_chunks::<2>()
                 .0
@@ -1711,7 +1986,7 @@ impl<'a> Projector<'a> {
                 let Some(key) = cljs::static_key(source, pair[0]) else {
                     continue;
                 };
-                let Some(value) = this.prop_value(pair[1]) else {
+                let Some(value) = this.prop_value(pair[1], true) else {
                     continue;
                 };
                 let name = if pair[0].kind() == "kwd_lit" {

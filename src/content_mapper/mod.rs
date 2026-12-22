@@ -58,6 +58,10 @@ impl Failure {
 pub struct MapperOptions {
     /// Check `[:> Comp props? ...children]` against the component's props.
     pub reagent: bool,
+    /// Check `($ Comp props? ...children)` of `uix.core` against the component's props.
+    pub uix: bool,
+    /// Check `($ Comp props? ...children)` of `helix.core` against the component's props.
+    pub helix: bool,
     /// Check `js/...` globals against the ambient `lib` declarations.
     pub js_globals: bool,
 }
@@ -66,6 +70,8 @@ impl Default for MapperOptions {
     fn default() -> Self {
         Self {
             reagent: true,
+            uix: true,
+            helix: true,
             js_globals: false,
         }
     }
@@ -91,6 +97,8 @@ impl MapperOptions {
         for (name, value) in entries {
             let target = match name.as_str() {
                 "reagent" => &mut result.reagent,
+                "uix" => &mut result.uix,
+                "helix" => &mut result.helix,
                 "jsGlobals" => &mut result.js_globals,
                 _ => {
                     diagnostics.push(OptionDiagnostic {
@@ -152,6 +160,8 @@ impl Project {
             Settings {
                 jsx: self.jsx_enabled,
                 reagent: self.options.reagent,
+                uix: self.options.uix,
+                helix: self.options.helix,
                 js_globals: self.options.js_globals,
             },
         );
