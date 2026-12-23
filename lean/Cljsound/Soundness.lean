@@ -1750,4 +1750,126 @@ theorem checkModule_definite_sound {exprs : List CoreExpr} {verdict : Verdict}
   exact ⟨expr, hexpr, tenv', call, hs, hp, fun venv' fuel hReach hCall hFuel =>
     h [] venv' fuel (fun i t hi => by simp at hi) hReach hCall hFuel⟩
 
+theorem hoverAt_isSome_iff (findings : List Finding) (cursor : UInt64) :
+    (hoverAt findings cursor).isSome =
+      findings.any (fun g => g.span.contains cursor) := by
+  apply Bool.eq_iff_iff.mpr
+  rw [List.any_eq_true]
+  constructor
+  · intro h
+    cases hf : hoverAt findings cursor with
+    | none => simp [hf] at h
+    | some f =>
+      obtain ⟨mem, hit⟩ := hoverAt_agrees_with_findings hf
+      exact ⟨f, mem, hit⟩
+  · rintro ⟨g, hmem, hcont⟩
+    induction findings with
+    | nil => cases hmem
+    | cons head rest ih =>
+      rw [hoverAt_cons]
+      rcases List.mem_cons.mp hmem with rfl | hrest
+      · simp [hcont]
+        cases hoverAt rest cursor with
+        | none => simp
+        | some best => simp; split <;> simp
+      · have ih' := ih hrest
+        by_cases contains : head.span.contains cursor = true
+        · simp [contains]
+          cases hfound : hoverAt rest cursor with
+          | none => simp [hfound] at ih'
+          | some best => simp; split <;> simp
+        · simp [contains, ih']
+
+theorem hoverAt_spanWidth_le {findings : List Finding} {cursor : UInt64} {f g : Finding}
+    (h : hoverAt findings cursor = some f)
+    (hmem : g ∈ findings) (hcont : g.span.contains cursor = true) :
+    spanWidth f ≤ spanWidth g := by
+  induction findings generalizing f with
+  | nil => simp [hoverAt_nil] at h
+  | cons head rest ih =>
+    rw [hoverAt_cons] at h
+    rcases List.mem_cons.mp hmem with rfl | hrest
+    · simp only [hcont, ite_true] at h
+      cases found : hoverAt rest cursor with
+      | none => simp [found] at h; subst f; exact UInt64.le_refl _
+      | some best =>
+        by_cases hw : spanWidth g ≤ spanWidth best
+        · simp [found, hw] at h; subst f; exact UInt64.le_refl _
+        · simp [found, hw] at h; subst f
+          exact UInt64.le_of_lt (Nat.lt_of_not_le hw)
+    · by_cases contains : head.span.contains cursor = true
+      · simp only [contains, ite_true] at h
+        cases found : hoverAt rest cursor with
+        | none =>
+          have his : (hoverAt rest cursor).isSome = true := by
+            rw [hoverAt_isSome_iff, List.any_eq_true]
+            exact ⟨g, hrest, hcont⟩
+          simp [found] at his
+        | some best =>
+          have hbest : spanWidth best ≤ spanWidth g := ih found hrest
+          by_cases hw : spanWidth head ≤ spanWidth best
+          · simp [found, hw] at h; subst f; exact Nat.le_trans hw hbest
+          · simp [found, hw] at h; subst f; exact hbest
+      · simp [contains] at h
+        exact ih h hrest
+
+theorem hoverAt_minimal (findings : List Finding) (cursor : UInt64) :
+    findings.all (fun g =>
+      !g.span.contains cursor ||
+        match hoverAt findings cursor with
+        | none => false
+        | some f => decide (spanWidth f ≤ spanWidth g)) = true := by
+  rw [List.all_eq_true]
+  intro g hmem
+  by_cases hcont : g.span.contains cursor = true
+  · cases hf : hoverAt findings cursor with
+    | none =>
+      have his : (hoverAt findings cursor).isSome = true := by
+        rw [hoverAt_isSome_iff, List.any_eq_true]
+        exact ⟨g, hmem, hcont⟩
+      simp [hf] at his
+    | some f =>
+      have hle := hoverAt_spanWidth_le hf hmem hcont
+      simp [hcont, hle]
+  · simp [hcont]
+
+theorem hoverAt_same_span_prefers_first (f g : Finding) (cursor : UInt64) :
+    hoverAt [f, { g with span := f.span }] cursor =
+      if f.span.contains cursor then some f else none := by
+  by_cases h : f.span.contains cursor = true
+  · simp [hoverAt_cons, hoverAt_nil, spanWidth, h]
+  · simp [hoverAt_cons, hoverAt_nil, h]
+
+def outcomeSafe : Outcome → Bool
+  | .ok _ | .error (.runtimeError _) => true
+  | _ => false
+
+def verdictAcceptedSafe (v : Verdict) (o : Outcome) : Bool :=
+  match v with
+  | .accepted _ => outcomeSafe o
+  | _ => true
+
+theorem infer_accepted_safe (expr : CoreExpr) :
+    verdictAcceptedSafe (infer [] expr).verdict (run [] expr) = true := by
+  unfold verdictAcceptedSafe
+  cases h : (infer [] expr).verdict with
+  | accepted ty =>
+    have hs := run_sound expr (venv := []) (tenv := []) (fun i t hi => by simp at hi) h
+    cases ho : run [] expr with
+    | ok _ => rfl
+    | error err =>
+      rw [ho] at hs
+      cases err <;> first | rfl | exact False.elim hs
+  | _ => rfl
+
+theorem checkExpr_accepted_safe (expr : CoreExpr) :
+    verdictAcceptedSafe (checkExpr [] expr) (run [] expr) = true := by
+  unfold verdictAcceptedSafe
+  cases hc : checkExpr [] expr with
+  | accepted ty =>
+    have hi : (infer [] expr).verdict = .accepted ty := limitVerdict_accepted hc
+    have hs := infer_accepted_safe expr
+    simpa [verdictAcceptedSafe, hi] using hs
+  | _ => rfl
+
 end Cljsound

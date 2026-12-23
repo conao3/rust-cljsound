@@ -105,8 +105,54 @@
    ["some-thread-val" '(some-> {:n 4} :n inc)]
    ["cond-thread" '(:n (cond-> {:n 1} true (assoc :n 8)))]])
 
-(defn arity-outcome [form]
-  (str "type-error:" (if (keyword? (first form)) "keyword lookup" (first form))))
+(def core->operator
+  {"clojure.core/inc" "inc"
+   "clojure.core/+" "+"
+   "clojure.core/-" "-"
+   "clojure.core/*" "*"
+   "clojure.core/<" "<"
+   "clojure.core/<=" "<="
+   "clojure.core/>" ">"
+   "clojure.core/>=" ">="
+   "clojure.core/==" "=="
+   "clojure.core/get" "get"
+   "clojure.core/some?" "some?"
+   "clojure.core/nil?" "nil?"
+   "clojure.core/not" "not"
+   "clojure.core/first" "first"
+   "clojure.core/rest" "rest"
+   "clojure.core/next" "next"
+   "clojure.core/count" "count"
+   "clojure.core/assoc" "assoc"
+   "clojure.core/conj" "conj"})
+
+(defn demunge-operator [^String raw-name]
+  (when raw-name
+    (if (or (= "clojure.lang.Keyword" raw-name)
+            (clojure.string/starts-with? raw-name ":"))
+      "keyword lookup"
+      (let [demunged (if (clojure.string/includes? raw-name "/")
+                       raw-name
+                       (clojure.lang.Compiler/demunge raw-name))
+            base (first (clojure.string/split demunged #"--inliner"))]
+        (get core->operator base)))))
+
+(defn arity-outcome [form ^Throwable error]
+  (let [op (or (when (instance? clojure.lang.ArityException error)
+                 (demunge-operator (.-name ^clojure.lang.ArityException error)))
+               (some (fn [^StackTraceElement frame]
+                       (demunge-operator (.getClassName frame)))
+                     (.getStackTrace error))
+               (let [head (first form)]
+                 (cond
+                   (keyword? head) "keyword lookup"
+                   (#{'inc '+ '- '* '< '<= '> '>= '== 'get 'some? 'nil? 'not
+                      'first 'rest 'next 'count 'assoc 'conj} head) (str head)
+                   :else nil)))]
+    (if op
+      (str "type-error:" op)
+      (throw (ex-info "Could not determine arity operator"
+                      {:form form :error error})))))
 
 (defn report-failure [label phase ^Throwable error]
   (let [root (last (take-while some? (iterate ex-cause error)))]
@@ -117,9 +163,42 @@
             :cause (str (type root))
             :message (ex-message root)}))))
 
-(defn type-error-outcome [form]
-  (let [head (first form)]
-    (str "type-error:" (if (#{'+ '- '* '< '<= '> '>= '==} head) head 'inc))))
+(def method->operator
+  {"inc" "inc"
+   "incP" "inc"
+   "unchecked_inc" "inc"
+   "add" "+"
+   "addP" "+"
+   "unchecked_add" "+"
+   "minus" "-"
+   "minusP" "-"
+   "unchecked_minus" "-"
+   "multiply" "*"
+   "multiplyP" "*"
+   "unchecked_multiply" "*"
+   "lt" "<"
+   "lte" "<="
+   "gt" ">"
+   "gte" ">="
+   "equiv" "=="})
+
+(defn stack-operator [^Throwable error]
+  (let [root (last (take-while some? (iterate ex-cause error)))]
+    (some (fn [^StackTraceElement frame]
+            (let [cls (.getClassName frame)]
+              (if (= "clojure.lang.Numbers" cls)
+                (get method->operator (.getMethodName frame))
+                (demunge-operator cls))))
+          (.getStackTrace ^Throwable root))))
+
+(defn type-error-outcome [form ^Throwable error]
+  (if-let [op (stack-operator error)]
+    (str "type-error:" op)
+    (let [head (first form)]
+      (if (#{'inc '+ '- '* '< '<= '> '>= '==} head)
+        (str "type-error:" head)
+        (throw (ex-info "Could not determine failing operator from stack trace"
+                        {:form form :error error}))))))
 
 (defn observe [label form]
   (try
@@ -135,18 +214,30 @@
       "overflow")
     (catch ClassCastException e
       (report-failure label :execution e)
-      (type-error-outcome form))
+      (type-error-outcome form e))
     (catch NullPointerException e
       (report-failure label :execution e)
-      (type-error-outcome form))
+      (type-error-outcome form e))
     (catch clojure.lang.ArityException e
       (report-failure label :execution e)
-      (arity-outcome form))
+      (arity-outcome form e))
     (catch clojure.lang.Compiler$CompilerException e
       (report-failure label (-> e ex-data :clojure.error/phase) e)
       (if (instance? clojure.lang.ArityException (ex-cause e))
-        (arity-outcome form)
+        (arity-outcome form (ex-cause e))
         (throw e)))))
+
+(doseq [[label form expected]
+        [["self-check-compound-add" '(let [x "7"] (+ x 1)) "type-error:+"]
+         ["self-check-compound-sub" '(when true (- nil 1)) "type-error:-"]
+         ["self-check-compound-unary-mul" '(let [x "7"] (* x)) "type-error:*"]
+         ["self-check-compound-lt" '(and true (< "x" 1)) "type-error:<"]
+         ["self-check-compound-arity" '(when true (not 1 2)) "type-error:not"]
+         ["self-check-compound-kw-arity" '(let [_ 1] (:n)) "type-error:keyword lookup"]]]
+  (let [actual (observe label form)]
+    (when-not (= expected actual)
+      (throw (ex-info "Oracle operator attribution self-check failed"
+                      {:label label :expected expected :actual actual})))))
 
 (doseq [[label form] cases]
   (println (str label "\t" (observe label form))))

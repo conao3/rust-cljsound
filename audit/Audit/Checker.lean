@@ -1,5 +1,6 @@
 import Leanassay
 import Cljsound.Soundness
+import LeanRustGen.Embed.cljsound.h80d406c60c48b139.generated
 
 open Cljsound Plausible
 
@@ -15,6 +16,8 @@ private def checkedEq :
     | _, isFalse ht => isFalse fun eq => ht (List.cons.inj eq).2
 
 local instance : DecidableEq (List (Verdict × List Finding)) := checkedEq
+local instance : Inhabited Verdict := ⟨.accepted .int64⟩
+local instance : Inhabited Inference := ⟨⟨.accepted .int64, [], false, false⟩⟩
 
 private def genExpr : Nat → Gen CoreExpr
   | 0 => Gen.elements [.nil, .int64 7, .str "7", .kw "n", .bool false, .var 0, .emptyVector,
@@ -67,9 +70,105 @@ instance : Arbitrary Finding where
 instance : Shrinkable Finding where
   shrink f := if f.span.start = 0 then [] else [{ f with span.start := 0 }]
 
+theorem generated_checkModule_spec (exprs : List CoreExpr) :
+    generated.checkModule exprs = checkModule exprs := rfl
+
+theorem generated_hoverAt_spec (findings : List Finding) (cursor : UInt64) :
+    generated.hoverAt findings cursor = hoverAt findings cursor := rfl
+
+theorem generated_contextArg_spec (expr : CoreExpr) :
+    generated.contextArg expr = contextArg expr := rfl
+
+set_option assay.samples 100 in
+set_option assay.maxSize 8 in
 #assay checkModule using checkModule_agrees_with_checkExpr checkModule_cons
-#assay hoverAt using hoverAt_cons
+set_option assay.samples 100 in
+set_option assay.maxSize 8 in
+#assay generated.checkModule using generated_checkModule_spec
+set_option assay.samples 100 in
+set_option assay.maxSize 8 in
+#assay hoverAt using hoverAt_cons hoverAt_minimal hoverAt_isSome_iff hoverAt_same_span_prefers_first
+set_option assay.samples 100 in
+set_option assay.maxSize 8 in
+#assay generated.hoverAt using generated_hoverAt_spec
+set_option assay.samples 100 in
+set_option assay.maxSize 8 in
 #assay Finding.markContract using Finding.markContract_spec
+
+theorem infer_examples :
+    (infer [] (.inc (.int64 1))).verdict = .accepted .int64 ∧
+    (infer [] (.inc .nil)).verdict = .definiteTypeError "inc" (some .int64) (some .nil) ∧
+    (infer [] (.inc .nil)).diagnostic = true ∧
+    (infer [] (.inc .nil)).contextual = false ∧
+    (infer [some .nil] (.inc (.var 0))).contextual = true ∧
+    (infer [] (.at ⟨0, 3⟩ (.inc .nil))).diagnostic = false ∧
+    (infer [] (.at ⟨0, 3⟩ (.inc .nil))).findings.length = 1 ∧
+    (infer [] (.inc (.unchecked "u"))).verdict = .unchecked "u" ∧
+    (infer [] (.inc (.inc .nil))).verdict = .unchecked "subexpression-error" ∧
+    (infer [some (.union .int64 .nil)] (.inc (.var 0))).verdict =
+      .possibleTypeError "inc" (some .int64) (some (.union .int64 .nil)) (some .int64) ∧
+    (infer [] (.wrongArity "inc" 2)).verdict = .definiteTypeError "inc-arity:2" none none ∧
+    (infer [] (.unchecked "u")).verdict = .unchecked "u" ∧
+    (infer [] (.var 0)).verdict = .unchecked "external-input" ∧
+    (infer [some .str] (.var 0)).verdict = .accepted .str ∧
+    (infer [] (.someQ .nil)).verdict = .accepted .bool ∧
+    (infer [] (.notE (.bool false))).verdict = .accepted .bool ∧
+    (infer [] (.entry "n" (.int64 1) .emptyMap)).verdict =
+      .accepted (.hmapCons "n" .int64 .hmapNil) ∧
+    (infer [] (.entry "n" (.at ⟨0, 1⟩ (.int64 1)) (.at ⟨2, 4⟩ .emptyMap))).findings =
+      [⟨⟨0, 1⟩, .accepted .int64, false, false, false, false⟩,
+       ⟨⟨2, 4⟩, .accepted .hmapNil, false, false, false, false⟩] ∧
+    (infer [] (.vectorCons (.int64 1) .emptyVector)).verdict = .accepted (.vector .int64) ∧
+    (infer [] (.assumeInputs [some .int64] (.at ⟨0, 3⟩ (.inc (.var 0))))).findings =
+      [⟨⟨0, 3⟩, .accepted .int64, false, true, true, false⟩] ∧
+    (infer [] (.checkArg "f" .int64 .nil)).verdict =
+      .definiteTypeError "f" (some .int64) (some .nil) ∧
+    (infer [] (.checkArg "f" .int64 (.int64 1))).verdict = .accepted .int64 ∧
+    (infer [some (.union .int64 .nil)] (.checkArg "f" .int64 (.var 0))).verdict =
+      .possibleTypeError "f" (some .int64) (some (.union .int64 .nil)) (some .int64) ∧
+    (infer [] (.contractCall (.at ⟨0, 2⟩ (.checkArg "f" .int64 .nil)))).findings =
+      [⟨⟨0, 2⟩, .definiteTypeError "f" (some .int64) (some .nil), true, true, true, false⟩] ∧
+    (infer [] (.assumeCall false ⟨0, 4⟩ (.at ⟨1, 2⟩ (.int64 1)) .str (.at ⟨5, 6⟩ (.var 0)))).findings =
+      [⟨⟨1, 2⟩, .accepted .int64, false, false, true, false⟩,
+       ⟨⟨0, 4⟩, .accepted .str, false, false, true, false⟩,
+       ⟨⟨5, 6⟩, .accepted .str, false, false, true, false⟩] ∧
+    (infer [] (.assumeCall true ⟨0, 4⟩ (.at ⟨1, 2⟩ (.int64 1)) .str (.at ⟨5, 6⟩ (.var 0)))).findings =
+      [⟨⟨1, 2⟩, .accepted .int64, false, false, false, false⟩,
+       ⟨⟨0, 4⟩, .accepted .str, false, false, false, true⟩,
+       ⟨⟨5, 6⟩, .accepted .str, false, false, false, true⟩] ∧
+    (infer [] (.destructMap .emptyMap)).verdict = .accepted .hmapNil ∧
+    (infer [] (.destructMap (.collection .rest .nil))).verdict =
+      .unchecked "seq-map-destructuring" ∧
+    (infer [] (.letE ⟨1, 2⟩ (.int64 5) (.inc (.var 0)))).verdict = .accepted .int64 ∧
+    (infer [] (.seq (.int64 1) (.str "s"))).verdict = .accepted .str ∧
+    (infer [some (.union .nil .int64)]
+      (.ifE (.someQ (.var 0)) (.inc (.var 0)) (.int64 0))).verdict = .accepted .int64 ∧
+    (infer [some (.union .nil .int64)]
+      (.andE (.someQ (.var 0)) (.inc (.var 0)))).verdict = .accepted (.union .int64 .bool) ∧
+    (infer [some (.union .nil .int64)]
+      (.orE (.var 0) (.int64 0))).verdict = .accepted .int64 ∧
+    (infer [] (.get (.entry "n" (.int64 7) .emptyMap) (.kw "n") .nil)).verdict = .accepted .int64 ∧
+    (infer [] (.assoc .emptyMap (.kw "n") (.int64 3))).verdict =
+      .accepted (.hmapCons "n" .int64 .hmapNil) ∧
+    (infer [] (.conj .emptyVector (.int64 1))).verdict = .accepted (.vector .int64) ∧
+    (infer [] (.numeric .add (.int64 2) (.int64 3))).verdict = .accepted .int64 ∧
+    (infer [] (.numericIdentity true .nil)).verdict = .accepted .nil := by decide
+
+private theorem inferExamplesPass : decide (type_of% infer_examples) = true :=
+  decide_eq_true infer_examples
+
+-- Direct `#assay infer` generates over 1,000 quadratic match-arm mutants across the
+-- 29-arm recursive match, exceeding CI time budgets. Instead, audit `checkExpr`
+-- (`infer`'s verdict entry point) and `infer`'s verdict/finding combinators through
+-- `infer_accepted_safe` and `infer_examples`.
+set_option assay.samples 100 in
+set_option assay.maxSize 8 in
+#assay checkExpr using checkExpr_accepted_safe
+
+set_option assay.samples 40 in
+set_option assay.maxSize 8 in
+#assay child withType blocked Finding.markCallArgument Finding.markCallAssumption
+  using infer_accepted_safe inferExamplesPass
 
 theorem contextArg_examples :
     contextArg (.at ⟨0, 1⟩ (.var 0)) = true ∧
@@ -100,6 +199,9 @@ theorem contextArg_examples :
     contextArg (.numeric .add .nil .nil) = false := by decide
 
 #assay contextArg using contextArg_examples
+set_option assay.samples 100 in
+set_option assay.maxSize 8 in
+#assay generated.contextArg using generated_contextArg_spec
 
 private def maybeStrBool : TEnv := [some (.union .nil .str), some .bool]
 

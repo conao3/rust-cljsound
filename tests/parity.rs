@@ -272,3 +272,160 @@ fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
         format!("{}\n", lines.join("\n"))
     );
 }
+
+fn non_trivia_children<'a>(node: tree_sitter::Node<'a>) -> Vec<tree_sitter::Node<'a>> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .filter(|child| !matches!(child.kind(), "comment" | "dis_expr"))
+        .collect()
+}
+
+fn extract_oracle_clj_cases(source: &str) -> Vec<(String, String)> {
+    let mut parser = cljsound::parse::clojure_parser().unwrap();
+    let parsed = cljsound::parse::ParsedSource::parse(&mut parser, source).unwrap();
+    assert!(!parsed.root().has_error());
+
+    for top in non_trivia_children(parsed.root()) {
+        if top.kind() != "list_lit" {
+            continue;
+        }
+        let items = non_trivia_children(top);
+        if items.len() == 3
+            && items[0].utf8_text(source.as_bytes()).unwrap() == "def"
+            && items[1].utf8_text(source.as_bytes()).unwrap() == "cases"
+            && items[2].kind() == "vec_lit"
+        {
+            return non_trivia_children(items[2])
+                .into_iter()
+                .map(|entry| {
+                    let pair = non_trivia_children(entry);
+                    assert_eq!(pair.len(), 2);
+                    let label = pair[0]
+                        .utf8_text(source.as_bytes())
+                        .unwrap()
+                        .strip_prefix('"')
+                        .and_then(|s| s.strip_suffix('"'))
+                        .unwrap()
+                        .to_owned();
+                    let form = pair[1]
+                        .utf8_text(source.as_bytes())
+                        .unwrap()
+                        .strip_prefix('\'')
+                        .unwrap()
+                        .to_owned();
+                    (label, form)
+                })
+                .collect();
+        }
+    }
+    panic!("(def cases [...]) not found in tests/oracle.clj");
+}
+
+fn ty_allows_outcome(ty: &T, outcome: &str) -> bool {
+    match ty {
+        T::Union { left, right } => {
+            ty_allows_outcome(left, outcome) || ty_allows_outcome(right, outcome)
+        }
+        T::Nil => outcome == "nil",
+        T::Bool => outcome.starts_with("bool:"),
+        T::Int64 => outcome.starts_with("int:") || outcome == "overflow",
+        T::Str => outcome.starts_with("string:"),
+        _ => false,
+    }
+}
+
+#[test]
+#[ignore = "requires Lake and Lean; make check runs this test"]
+fn oracle_clj_lowering_agrees_with_live_lean_oracle() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let lean = Command::new("lake")
+        .current_dir(root)
+        .args([
+            "-d",
+            "lean",
+            "env",
+            "lean",
+            "--run",
+            &format!("{root}/tests/Oracle.lean"),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        lean.status.success(),
+        "{}",
+        String::from_utf8_lossy(&lean.stderr)
+    );
+
+    let oracle_stdout = String::from_utf8(lean.stdout).unwrap();
+    let lean_rows: Vec<(&str, &str)> = oracle_stdout
+        .lines()
+        .map(|line| line.split_once('\t').expect("TSV line from Oracle.lean"))
+        .collect();
+    let clj_cases = extract_oracle_clj_cases(include_str!("oracle.clj"));
+    assert_eq!(clj_cases.len(), lean_rows.len());
+
+    let dead_branch_cases = [
+        "when-let-nil",
+        "when-false",
+        "and-short-circuit",
+        "or-short-circuit",
+        "lt-short-circuit",
+    ];
+
+    let mut parser = cljsound::parse::clojure_parser().unwrap();
+    for ((label, form), (lean_label, outcome)) in clj_cases.iter().zip(lean_rows.iter()) {
+        assert_eq!(label, lean_label);
+        let parsed = cljsound::parse::ParsedSource::parse(&mut parser, form).unwrap();
+        assert!(
+            !parsed.root().has_error(),
+            "syntax error in {label}: {form}"
+        );
+        let exprs = cljsound::resolve::resolve(&parsed);
+        assert_eq!(exprs.len(), 1);
+        let (verdict, findings) = check_module(exprs).into_iter().next().unwrap();
+
+        let mut definite_ops = Vec::new();
+        if let V::DefiniteTypeError { ref code, .. } = verdict {
+            let op = code.split_once("-arity:").map_or(code.as_str(), |(o, _)| o);
+            definite_ops.push(op.to_owned());
+        }
+        for finding in &findings {
+            if finding.diagnostic
+                && let V::DefiniteTypeError { ref code, .. } = finding.verdict
+            {
+                let op = code.split_once("-arity:").map_or(code.as_str(), |(o, _)| o);
+                if !definite_ops.iter().any(|existing| existing == op) {
+                    definite_ops.push(op.to_owned());
+                }
+            }
+        }
+
+        if let Some(expected_op) = outcome.strip_prefix("type-error:") {
+            assert!(
+                !matches!(verdict, V::Accepted { .. }),
+                "error case {label} ({form}) must not be Accepted"
+            );
+            assert!(
+                definite_ops.iter().any(|op| op == expected_op),
+                "case {label} ({form}): expected `{expected_op}`, got {definite_ops:?} ({verdict:?})"
+            );
+        } else if dead_branch_cases.contains(&label.as_str()) {
+            assert!(
+                !matches!(verdict, V::Accepted { .. }),
+                "short-circuit dead-branch case {label} ({form}) should not be Accepted"
+            );
+        } else {
+            assert!(
+                definite_ops.is_empty(),
+                "valid case {label} ({form}) produced false positive {definite_ops:?}"
+            );
+            match &verdict {
+                V::Accepted { ty } => assert!(
+                    ty_allows_outcome(ty, outcome),
+                    "case {label} ({form}): inferred {ty:?} does not cover oracle outcome `{outcome}`"
+                ),
+                other => panic!("case {label} ({form}) expected Accepted, got {other:?}"),
+            }
+        }
+    }
+}
