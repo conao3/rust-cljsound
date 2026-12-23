@@ -28,7 +28,7 @@
 
 # cljsound
 
-**cljsound** combines **Clojure** and **soundness**: its core type checker is formally proven sound in Lean 4, compiled to native Rust via [leanfran](https://github.com/conao3/lean-leanfran), and runs in milliseconds with zero JVM startup and zero false positives across tested OSS repositories.
+**cljsound** combines **Clojure** and **soundness**: its core type checker is formally proven sound in Lean 4 and compiled to native Rust via [leanfran](https://github.com/conao3/lean-leanfran). It runs in milliseconds with zero JVM startup and reports zero false positives across 124 unmodified Clojure OSS files.
 
 ## The problem: runtime `NullPointerException`s that `clj-kondo` misses
 
@@ -94,7 +94,7 @@ $ cljsound check src
 
 ## Real-world Clojure OSS benchmarks
 
-Measured with the release binary (`cljsound check <dir>`, Linux x86-64, median of 5 runs after 1 warm-up). All 124 unmodified files produce **0 false positives** in both `parallel` and `standalone` modes:
+Measured with the release binary (`cljsound check <dir> --mode <mode> --output json`, Linux x86-64, median of 5 runs after 1 warm-up). All 124 unmodified files produce **0 false positives** in both `parallel` and `standalone` modes:
 
 | Repository | Scope | Files | Diagnostics (`parallel` / `standalone`) | Median (`parallel`) | Median (`standalone`) |
 | --- | --- | ---: | --- | ---: | ---: |
@@ -113,8 +113,16 @@ On the pinned `clojure-lsp` and `leanfran` corpora, `cljsound` resolves **583 / 
 Download the archive for your platform (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, or `aarch64-apple-darwin`) from [GitHub Releases](https://github.com/conao3/rust-cljsound/releases):
 
 ```sh
-curl -fsSL https://github.com/conao3/rust-cljsound/releases/latest/download/cljsound-x86_64-unknown-linux-gnu.tar.gz \
-  | tar -xz -C ~/.local/bin
+mkdir -p ~/.local/bin
+tmpdir="$(mktemp -d)"
+curl -fsSL -o "$tmpdir/cljsound-x86_64-unknown-linux-gnu.tar.gz" \
+  https://github.com/conao3/rust-cljsound/releases/latest/download/cljsound-x86_64-unknown-linux-gnu.tar.gz
+curl -fsSL -o "$tmpdir/SHA256SUMS" \
+  https://github.com/conao3/rust-cljsound/releases/latest/download/SHA256SUMS
+# On macOS, replace the target triple and use: shasum -a 256 -c -
+(cd "$tmpdir" && grep "  cljsound-x86_64-unknown-linux-gnu.tar.gz$" SHA256SUMS | sha256sum -c -)
+tar -xzf "$tmpdir/cljsound-x86_64-unknown-linux-gnu.tar.gz" -C ~/.local/bin
+rm -rf "$tmpdir"
 ```
 
 ### Nix
@@ -152,6 +160,8 @@ cljsound server run-server --mode parallel
 ```
 
 - **Modes**: `parallel` (default) focuses on diagnostics derived from map lookups, destructuring, branches, local bindings, and Malli contracts so it pairs cleanly with `clojure-lsp` and `clj-kondo`. `standalone` also reports direct literal errors such as `(inc "s")`.
+- **Output formats and JSON schema**: `text` (default) and `sarif` report 1-based line and UTF-16 column numbers (`sarif` sets `"columnKind": "utf16CodeUnits"`). `json` emits an array of `{ path, range: { start: { line, character }, end: { line, character } }, severity, code, source, message }` objects (`check-file` omits `path`), where `line` and `character` are 0-based UTF-16 offsets, `severity` is `1` (definite type error) or `2` (possible type error warning), `code` is `"definite-type-error"` or `"possible-type-error"`, and `source` is `"cljsound"`.
+- **Path discovery and symlinks**: explicit file or directory arguments passed on the command line follow symbolic links and are deduplicated by canonical path. Recursive directory walks inspect regular `.clj` and `.cljc` files, do not follow symbolic links inside directories, and skip `.git`, `.cpcache`, `.clj-kondo`, `.lsp`, `.leanfran`, `.lake`, `target`, and `node_modules`.
 - **Exit codes**: `0` when no definite type errors are found (possible type errors are warnings and do not fail the build), `1` when one or more definite type errors are found, `2` on I/O or usage errors.
 
 ### GitHub Actions (Code Scanning)
@@ -168,15 +178,16 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: conao3/rust-cljsound@master
+      - uses: actions/checkout@v7.0.1
+      - uses: conao3/rust-cljsound@v0.5.0
         with:
+          version: v0.5.0
           paths: src
           output: sarif
           sarif-file: cljsound.sarif
       - name: Upload SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: cljsound.sarif
 ```
@@ -270,7 +281,7 @@ behavior are outside the Lean proof.
 
 ## Editor integration (LSP)
 
-Run `cljsound server run-server` as an add-on alongside `clojure-lsp` for live diagnostics and type hover. Clients can override the mode with `initializationOptions.mode`. The server accepts incremental edits using UTF-16 positions and still accepts full-document updates.
+Run `cljsound server run-server` as an add-on alongside `clojure-lsp` for live diagnostics and type hover. Clients can override the mode with `initializationOptions.mode`. The server accepts incremental edits using UTF-16 positions and still accepts full-document updates. Workspace contracts are indexed at startup and refreshed as buffers are opened or edited; external edits to closed files (for example via `git checkout`) take effect when those files are opened or the server is restarted.
 
 ### Emacs (`lsp-mode`)
 
@@ -373,15 +384,15 @@ nix develop --command make check-oracle
 
 `make check` runs formatting (`nix fmt -- --ci`), Clippy (`-D warnings`), the Lean 4 proof build (`lake -d lean build --wfail`), generated-file drift checks, Rust unit/CLI/LSP tests, and the Lean-vs-Rust parity test. It also runs leankeel on `lean/Cljsound` and `lean/LeanRustGen/Embed` using [leankeel.toml](leankeel.toml).
 
-`make audit` runs the pinned [leanassay](https://github.com/conao3/lean-leanassay/tree/da091b2d76c449ecb2894de1e7f9650c5a2edb0f) mutation audit on the Lean checker and byte-span definitions. Of 269 mutants, the audit reports 159 killed, 41 equivalent, and 69 stillborn, with zero holes, untested mutants, or timeouts.
+`make audit` runs the pinned [leanassay](https://github.com/conao3/lean-leanassay/tree/da091b2d76c449ecb2894de1e7f9650c5a2edb0f) mutation audit on the Lean checker, generated embedding wrappers, and byte-span definitions. Of 294 mutants, the audit reports 181 killed, 41 equivalent, and 72 stillborn, with zero holes, untested mutants, or timeouts.
 
 `make check-oracle` compares the Lean reference evaluator against JVM Clojure 1.12.8.
 
 ### Release
 
-For the initial crates.io publish, publish from a clean checkout with a short-lived crates.io API token (`LEANFRAN_OFFLINE=1 cargo publish --locked`), then register `conao3/rust-cljsound` and workflow `release.yml` in [crates.io Trusted Publishing](https://crates.io/docs/trusted-publishing).
+Publishing uses OIDC Trusted Publishing configured for `conao3/rust-cljsound` (`release.yml`) on both [crates.io](https://crates.io/docs/trusted-publishing) and [npm](https://docs.npmjs.com/trusted-publishers) (using the repository's `npm` GitHub Actions environment for `cljsound-content-mapper`).
 
-Dispatch `.github/workflows/release.yml` on `master` to bump `Cargo.toml`/`Cargo.lock`, tag `vX.Y.Z`, publish the crate via OIDC, build release tarballs across Linux (`x86_64`/`aarch64`) and macOS (`x86_64`/`aarch64`), and publish a GitHub Release with `SHA256SUMS`:
+Dispatch `.github/workflows/release.yml` on `master` to bump `Cargo.toml`, `Cargo.lock`, and `npm/cljsound-content-mapper/package.json`, push the version commit and `vX.Y.Z` tag, publish `cljsound` to crates.io and `cljsound-content-mapper` to npm via OIDC, build release tarballs across Linux (`x86_64`/`aarch64`) and macOS (`x86_64`/`aarch64`), and create a GitHub Release with `SHA256SUMS`:
 
 ```sh
 gh workflow run release.yml --repo conao3/rust-cljsound --ref master -f version_bump=minor

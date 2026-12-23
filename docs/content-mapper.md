@@ -37,7 +37,7 @@ pnpm add -D typescript @types/react cljsound-content-mapper
 ```json
 {
   "name": "cljsound-content-mapper",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "typescript": {
     "contentMapper": {

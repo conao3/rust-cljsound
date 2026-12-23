@@ -4,7 +4,7 @@ TypeScript 7.1 content mapper manifest and launcher for [`cljsound`](https://git
 
 ## Install
 
-Install the `cljsound` binary (`v0.4.0` or later) on `PATH` (or set `CLJSOUND_CLI`):
+Install the `cljsound` binary (`v0.5.0` or later) on `PATH` (or set `CLJSOUND_CLI`):
 
 ```sh
 cargo install cljsound --locked
