@@ -143,7 +143,6 @@ impl<'a> Resolver<'a, '_> {
         let function = self.clantic_function(*head, env)?;
         let mut budget = SchemaBudget {
             nodes: 48,
-            optional_fields: 3,
             decoder: function == "decode-result",
         };
         let ret = match function {
@@ -378,7 +377,6 @@ impl<'a> Resolver<'a, '_> {
             };
             let mut ty = self.clantic_type(field, budget, depth)?;
             if optional {
-                budget.optional_fields = budget.optional_fields.checked_sub(1)?;
                 ty = join_ty(ty, Ty::Nil);
             }
             // Legacy validate inserts the default verbatim. The decoder validates
@@ -389,12 +387,7 @@ impl<'a> Resolver<'a, '_> {
             {
                 ty = join_ty(ty, default);
             }
-            map = if optional {
-                let present = prepend_hmap_field(map.clone(), key, &ty);
-                join_ty(present, map)
-            } else {
-                prepend_hmap_field(map, key, &ty)
-            };
+            map = hmap_field(key, optional, ty, map);
         }
         Some(map)
     }
@@ -416,30 +409,26 @@ impl<'a> Resolver<'a, '_> {
 
 struct SchemaBudget {
     nodes: usize,
-    optional_fields: usize,
     decoder: bool,
 }
 
 fn decode_result(ok: Ty) -> Ty {
-    fn field(key: &str, value: Ty, rest: Ty) -> Ty {
-        Ty::HmapCons {
-            key: key.into(),
-            value: Box::new(value),
-            rest: Box::new(rest),
-        }
-    }
-
     // Supported schema paths contain explicit map keywords and vector indices.
     let path = Ty::Vector {
         elem: Box::new(join_ty(Ty::Kw, Ty::Int64)),
     };
-    let issue = field("path", path, field("code", Ty::Kw, Ty::HmapNil));
+    let issue = hmap_field(
+        "path",
+        false,
+        path,
+        hmap_field("code", false, Ty::Kw, Ty::HmapNil),
+    );
     let errors = Ty::Vector {
         elem: Box::new(issue),
     };
     join_ty(
-        field("ok", ok, Ty::HmapNil),
-        field("error", errors, Ty::HmapNil),
+        hmap_field("ok", false, ok, Ty::HmapNil),
+        hmap_field("error", false, errors, Ty::HmapNil),
     )
 }
 

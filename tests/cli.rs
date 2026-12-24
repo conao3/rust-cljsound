@@ -143,39 +143,47 @@ fn check_emits_valid_sarif_for_github_code_scanning() {
 }
 
 #[test]
-fn check_file_subcommand_remains_backwards_compatible_and_handles_exit_codes() {
-    let root = temp_dir("compat");
-    let warning_file = root.join("warn.clj");
-    fs::write(&warning_file, "(let [x (if false 1 \"s\")] (inc x))\n").unwrap();
+fn check_exit_codes_cover_warnings_empty_inputs_and_missing_paths() {
+    let root = temp_dir("exit-codes");
+    fs::create_dir_all(root.join("empty")).unwrap();
+    fs::write(
+        root.join("warn.clj"),
+        "(let [x (if false 1 \"s\")] (inc x))\n",
+    )
+    .unwrap();
+    fs::write(root.join("ok.clj"), "(inc 1)\n").unwrap();
 
-    // Warnings alone exit 0
-    let out = Command::new(cljsound_bin())
-        .args([
-            "check",
-            "check-file",
-            "--path",
-            warning_file.to_str().unwrap(),
-            "--mode",
-            "standalone",
-            "--output",
-            "json",
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(0));
-    let diags: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(diags.as_array().unwrap().len(), 1);
-    assert_eq!(diags[0]["code"], "possible-type-error");
-    assert!(diags[0].get("path").is_none());
-
-    // Missing path exits 2
-    let missing = Command::new(cljsound_bin())
-        .args(["check", root.join("missing.clj").to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert_eq!(missing.status.code(), Some(2));
+    for (args, code) in [
+        (&["warn.clj"][..], 0),
+        (&["warn.clj", "--deny-warnings"], 1),
+        (&["ok.clj", "--deny-warnings", "--fail-on-empty"], 0),
+        (&["empty"], 0),
+        (&["empty", "--deny-warnings"], 0),
+        (&["empty", "--fail-on-empty"], 2),
+        (&["missing.clj"], 2),
+    ] {
+        let out = Command::new(cljsound_bin())
+            .current_dir(&root)
+            .arg("check")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+    }
 
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn server_runs_without_a_subcommand() {
+    let out = Command::new(cljsound_bin())
+        .args(["server", "--mode", "standalone"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    // End of input before `shutdown` is an abnormal end of the session.
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
 }
 
 #[test]
@@ -243,7 +251,7 @@ fn check_resolves_malli_contracts_across_files_and_namespaces() {
 }
 
 #[test]
-fn check_reports_path_for_non_utf8_file() {
+fn check_lists_non_utf8_files_and_checks_the_rest() {
     let root = temp_dir("non-utf8");
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(root.join("src/bad.clj"), [0xff_u8]).unwrap();
@@ -255,12 +263,15 @@ fn check_reports_path_for_non_utf8_file() {
 
     let output = Command::new(cljsound_bin())
         .current_dir(&root)
-        .args(["check", "src"])
+        .args(["check", "src", "--output", "json"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("bad.clj"), "stderr was: {stderr}");
+    assert!(stderr.contains("src/bad.clj"), "stderr was: {stderr}");
+    let diagnostics: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(diagnostics.as_array().unwrap().len(), 1, "{diagnostics}");
+    assert_eq!(diagnostics[0]["path"], "src/other.clj");
 
     let missing_path = root.join("missing.clj");
     let missing = Command::new(cljsound_bin())
@@ -272,22 +283,6 @@ fn check_reports_path_for_non_utf8_file() {
     assert!(
         missing_stderr.contains("missing.clj"),
         "stderr was: {missing_stderr}"
-    );
-
-    let check_file = Command::new(cljsound_bin())
-        .args([
-            "check",
-            "check-file",
-            "--path",
-            root.join("src/bad.clj").to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
-    assert_eq!(check_file.status.code(), Some(2));
-    let check_file_stderr = String::from_utf8_lossy(&check_file.stderr);
-    assert!(
-        check_file_stderr.contains("bad.clj"),
-        "stderr was: {check_file_stderr}"
     );
 
     let _ = fs::remove_dir_all(&root);
@@ -520,7 +515,7 @@ fn sarif_encodes_file_uris_and_declares_utf16_columns() {
 }
 
 #[test]
-fn check_deduplicates_overlapping_path_arguments_and_normalizes_check_file_text() {
+fn check_deduplicates_overlapping_path_arguments() {
     let root = temp_dir("dedup");
     fs::create_dir_all(root.join("src/app")).unwrap();
     fs::write(root.join("src/app/bad.cljc"), "(let [s \"bad\"] (inc s))\n").unwrap();
@@ -542,24 +537,6 @@ fn check_deduplicates_overlapping_path_arguments_and_normalizes_check_file_text(
     let items: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
     assert_eq!(items[0]["path"], "src/app/bad.cljc");
-
-    // `check-file --path ./src/app/bad.cljc` normalizes leading `./` in text mode just like `check`.
-    let check_text = Command::new(cljsound_bin())
-        .current_dir(&root)
-        .args(["check", "./src/app/bad.cljc"])
-        .output()
-        .unwrap();
-    let check_file_text = Command::new(cljsound_bin())
-        .current_dir(&root)
-        .args(["check", "check-file", "--path", "./src/app/bad.cljc"])
-        .output()
-        .unwrap();
-    assert_eq!(check_text.stdout, check_file_text.stdout);
-    assert!(
-        String::from_utf8_lossy(&check_file_text.stdout).starts_with("src/app/bad.cljc:1:"),
-        "{:?}",
-        String::from_utf8_lossy(&check_file_text.stdout)
-    );
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -669,4 +646,11 @@ fn help_output_documents_modes_and_outputs_and_sarif_handles_windows_drives() {
         cljsound::check::sarif_uri(r"D:\work\my app\a.clj"),
         "file:///D:/work/my%20app/a.clj"
     );
+}
+
+#[test]
+fn action_installs_the_release_of_this_version_by_default() {
+    let action = include_str!("../action.yml");
+    let default = format!("\n    default: v{}\n", env!("CARGO_PKG_VERSION"));
+    assert!(action.contains(&default), "expected {default:?}");
 }

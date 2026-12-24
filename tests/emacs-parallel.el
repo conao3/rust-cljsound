@@ -18,7 +18,7 @@
 (lsp-register-client
  (make-lsp-client
   :new-connection (lsp-stdio-connection
-                   (list (or (getenv "CLJSOUND") "cljsound") "server" "run-server"))
+                   (list (or (getenv "CLJSOUND") "cljsound") "server"))
   :activation-fn (lsp-activate-on "clojure")
   :add-on? t
   :server-id 'cljsound))

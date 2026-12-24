@@ -118,7 +118,7 @@ fn editor_positions_and_parallel_diagnostic_filter() {
             character: 5,
         })
         .unwrap();
-    assert_eq!(hover.contents.value, "String");
+    assert_eq!(hover.contents.value, "`String` (cljsound)");
     assert!(
         doc.hover(Position {
             line: 0,

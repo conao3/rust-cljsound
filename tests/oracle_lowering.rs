@@ -255,6 +255,7 @@ fn oracle_clj_and_oracle_lean_share_exact_case_list_and_lower_consistently() {
                                     | Ty::HmapNil
                                     | Ty::HmapOpen
                                     | Ty::HmapCons { .. }
+                                    | Ty::HmapOpt { .. }
                                     | Ty::Vector { .. }
                                     | Ty::Seq { .. }
                             ),

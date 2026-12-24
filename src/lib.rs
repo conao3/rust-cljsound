@@ -7,7 +7,7 @@
 //!
 //! ## Main Entry Points
 //!
-//! - [`check::check_paths`] and [`check::check_file`]: batch file and directory checking with
+//! - [`check::check_paths`]: batch file and directory checking with
 //!   workspace-wide Malli contract indexing and SARIF / JSON / text formatting helpers.
 //! - [`document::Document`]: in-memory buffer analysis, incremental UTF-16 change application,
 //!   diagnostics, and type hover queries.

@@ -1,12 +1,7 @@
 use std::{io, path::PathBuf, process::ExitCode};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use cljsound::{
-    check::{self, FileDiagnostic},
-    content_mapper,
-    document::Mode,
-    lsp,
-};
+use cljsound::{check, content_mapper, document::Mode, lsp};
 
 #[derive(Parser)]
 #[command(
@@ -22,20 +17,18 @@ struct Cli {
 enum Command {
     /// Check Clojure files or directories
     Check(CheckArgs),
-    /// Run the LSP server
+    /// Run the LSP server over stdin/stdout
     Server {
-        #[command(subcommand)]
-        command: Server,
+        /// Initial diagnostic filtering mode (can be overridden by initializationOptions.mode)
+        #[arg(long, value_enum, default_value = "parallel")]
+        mode: Mode,
     },
     /// Run the TypeScript 7.1 content mapper over stdio
     ContentMapper,
 }
 
 #[derive(Args)]
-#[command(args_conflicts_with_subcommands = true)]
 struct CheckArgs {
-    #[command(subcommand)]
-    command: Option<CheckSubcommand>,
     /// Files or directories to check (defaults to current directory)
     paths: Vec<PathBuf>,
     /// Diagnostic filtering mode (parallel for clojure-lsp co-existence, standalone for all checks)
@@ -44,32 +37,12 @@ struct CheckArgs {
     /// Output format for reported diagnostics
     #[arg(long, value_enum, default_value = "text")]
     output: Output,
-}
-
-#[derive(Subcommand)]
-enum CheckSubcommand {
-    /// Check a single Clojure file without workspace-wide contract resolution
-    CheckFile {
-        /// Path to the Clojure (.clj or .cljc) file to check
-        #[arg(long)]
-        path: PathBuf,
-        /// Diagnostic filtering mode
-        #[arg(long, value_enum, default_value = "parallel")]
-        mode: Mode,
-        /// Output format for reported diagnostics
-        #[arg(long, value_enum, default_value = "text")]
-        output: Output,
-    },
-}
-
-#[derive(Subcommand)]
-enum Server {
-    /// Start the LSP server over stdin/stdout
-    RunServer {
-        /// Initial diagnostic filtering mode (can be overridden by initializationOptions.mode)
-        #[arg(long, value_enum, default_value = "parallel")]
-        mode: Mode,
-    },
+    /// Exit with status 1 when any possible type error (warning) is reported
+    #[arg(long)]
+    deny_warnings: bool,
+    /// Exit with status 2 when no .clj or .cljc file is found
+    #[arg(long)]
+    fail_on_empty: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -82,79 +55,61 @@ enum Output {
     Sarif,
 }
 
-fn run(cli: Cli) -> io::Result<bool> {
+const TROUBLE: u8 = 2;
+
+fn check(args: &CheckArgs) -> io::Result<ExitCode> {
+    let report = check::check_paths(&args.paths, args.mode)?;
+    let diagnostics = &report.diagnostics;
+    match args.output {
+        Output::Text => {
+            for item in diagnostics {
+                println!("{}", check::format_text_line(&item.path, &item.diagnostic));
+            }
+        }
+        Output::Json => println!("{}", serde_json::to_string_pretty(diagnostics)?),
+        Output::Sarif => println!(
+            "{}",
+            serde_json::to_string_pretty(&check::to_sarif(diagnostics))?
+        ),
+    }
+    for error in &report.unreadable {
+        eprintln!("cljsound: {error}");
+    }
+    if report.files == 0 {
+        let level = if args.fail_on_empty { "" } else { "warning: " };
+        eprintln!("cljsound: {level}no .clj or .cljc files found");
+    }
+    if !report.unreadable.is_empty() || (args.fail_on_empty && report.files == 0) {
+        return Ok(ExitCode::from(TROUBLE));
+    }
+    let failed = diagnostics
+        .iter()
+        .any(|item| args.deny_warnings || item.diagnostic.severity == 1);
+    Ok(success(!failed))
+}
+
+fn success(ok: bool) -> ExitCode {
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn run(cli: Cli) -> io::Result<ExitCode> {
     match cli.command {
-        Command::Check(CheckArgs {
-            command: Some(CheckSubcommand::CheckFile { path, mode, output }),
-            ..
-        }) => {
-            let diagnostics = check::check_file(&path, mode)?;
-            let ok = diagnostics.iter().all(|diag| diag.severity != 1);
-            match output {
-                Output::Text => {
-                    let display = check::normalize_path(&path);
-                    for diag in &diagnostics {
-                        println!("{}", check::format_text_line(&display, diag));
-                    }
-                }
-                Output::Json => println!("{}", serde_json::to_string_pretty(&diagnostics)?),
-                Output::Sarif => {
-                    let normalized = check::normalize_path(&path);
-                    let wrapped: Vec<_> = diagnostics
-                        .into_iter()
-                        .map(|diagnostic| FileDiagnostic {
-                            path: normalized.clone(),
-                            diagnostic,
-                        })
-                        .collect();
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&check::to_sarif(&wrapped))?
-                    );
-                }
-            }
-            Ok(ok)
+        Command::Check(args) => check(&args),
+        Command::Server { mode } => {
+            lsp::serve(io::stdin().lock(), io::stdout().lock(), mode).map(success)
         }
-        Command::Check(CheckArgs {
-            command: None,
-            paths,
-            mode,
-            output,
-        }) => {
-            let diagnostics = check::check_paths(&paths, mode)?;
-            let ok = diagnostics.iter().all(|item| item.diagnostic.severity != 1);
-            match output {
-                Output::Text => {
-                    for item in &diagnostics {
-                        println!("{}", check::format_text_line(&item.path, &item.diagnostic));
-                    }
-                }
-                Output::Json => println!("{}", serde_json::to_string_pretty(&diagnostics)?),
-                Output::Sarif => {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&check::to_sarif(&diagnostics))?
-                    );
-                }
-            }
-            Ok(ok)
-        }
-        Command::Server {
-            command: Server::RunServer { mode },
-        } => lsp::serve(io::stdin().lock(), io::stdout().lock(), mode),
-        Command::ContentMapper => {
-            content_mapper::serve(io::stdin().lock(), io::stdout().lock()).map(|()| true)
-        }
+        Command::ContentMapper => content_mapper::serve(io::stdin().lock(), io::stdout().lock())
+            .map(|()| ExitCode::SUCCESS),
     }
 }
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
-        Err(error) => {
-            eprintln!("cljsound: {error}");
-            ExitCode::from(2)
-        }
-    }
+    run(Cli::parse()).unwrap_or_else(|error| {
+        eprintln!("cljsound: {error}");
+        ExitCode::from(TROUBLE)
+    })
 }

@@ -73,6 +73,7 @@ struct HoverParams {
 
 pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) -> io::Result<bool> {
     let mut state = State::Starting;
+    let mut plaintext_hover = false;
     let mut documents = HashMap::<String, Document>::new();
     let mut file_contracts = HashMap::<String, FileContracts>::new();
     let mut workspace = WorkspaceContracts::new();
@@ -126,6 +127,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                             }
                         }
                     }
+                    plaintext_hover = lacks_markdown_hover(&message);
                     let roots = workspace_roots(&message);
                     if !roots.is_empty() {
                         let mut remaining_budget = MAX_INDEXED_FILES;
@@ -167,6 +169,11 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                                 documents
                                     .get(&hover.text_document.uri)
                                     .and_then(|doc| doc.hover(hover.position))
+                                    .map(|hover| if plaintext_hover {
+                                        hover.into_plaintext()
+                                    } else {
+                                        hover
+                                    })
                             ),
                         ),
                         Err(_) => failure(id, -32602, "Invalid hover parameters"),
@@ -409,6 +416,14 @@ fn republish_others(
     Ok(())
 }
 
+/// Whether the client lists its hover formats and Markdown is not one of them.
+fn lacks_markdown_hover(message: &Value) -> bool {
+    message
+        .pointer("/params/capabilities/textDocument/hover/contentFormat")
+        .and_then(Value::as_array)
+        .is_some_and(|formats| !formats.iter().any(|format| format == "markdown"))
+}
+
 fn workspace_roots(message: &Value) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(folders) = message
@@ -473,8 +488,19 @@ fn index_workspace_root(
             continue;
         }
         *remaining_budget -= 1;
-        let Ok(text) = fs::read_to_string(path) else {
-            continue;
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) => {
+                log_message(
+                    output,
+                    LOG_WARNING,
+                    &format!(
+                        "cljsound: skipping {} during workspace indexing: {error}",
+                        path.display()
+                    ),
+                )?;
+                continue;
+            }
         };
         if let Some(parsed) = ParsedSource::parse(&mut parser, &text)
             && let Some(entry) = resolve::extract_namespace_contracts(&parsed)

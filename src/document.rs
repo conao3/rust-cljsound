@@ -41,6 +41,15 @@ pub struct Markup {
     pub value: String,
 }
 
+impl Hover {
+    /// Drops the code spans, the only Markdown syntax in a hover.
+    pub fn into_plaintext(mut self) -> Self {
+        self.contents.kind = "plaintext";
+        self.contents.value = self.contents.value.replace('`', "");
+        self
+    }
+}
+
 pub struct Document {
     pub version: i32,
     text: String,
@@ -132,23 +141,25 @@ impl Document {
             .cloned()
             .collect();
         let finding = generated::hover_at(candidates, offset)?;
+        let quoted = |ty: &Option<Ty>| format!("`{}`", display_type_detail(ty));
         let mut value = match &finding.verdict {
-            Verdict::Accepted { ty } => display_type(ty),
+            Verdict::Accepted { ty } => format!("`{}`", display_type(ty)),
             Verdict::DefiniteTypeError {
                 code,
                 expected,
                 actual,
-            } => describe_error(code, expected, actual),
+            } => describe_error_with(code, expected, actual, quoted),
             Verdict::PossibleTypeError { ty, .. } => {
-                format!("{} (possible type error)", display_type_detail(ty))
+                format!("{} (possible type error)", quoted(ty))
             }
             Verdict::Unchecked { reason } => format!("Unchecked: {}", reason.replace('-', " ")),
         };
+        value.push_str(" (cljsound)");
         append_assumptions(&mut value, &finding);
         Some(Hover {
             range: self.lines.range(&self.text, &finding.span)?,
             contents: Markup {
-                kind: "plaintext",
+                kind: "markdown",
                 value,
             },
         })
@@ -165,6 +176,15 @@ fn append_assumptions(text: &mut String, finding: &Finding) {
 }
 
 pub fn describe_error(op: &str, expected: &Option<Ty>, actual: &Option<Ty>) -> String {
+    describe_error_with(op, expected, actual, display_type_detail)
+}
+
+fn describe_error_with(
+    op: &str,
+    expected: &Option<Ty>,
+    actual: &Option<Ty>,
+    display: impl Fn(&Option<Ty>) -> String,
+) -> String {
     if let Some((op, count)) = op.split_once("-arity:") {
         if op == "assoc" {
             return format!("`assoc` expects a map and a key/value pair, got {count} argument(s)");
@@ -183,8 +203,8 @@ pub fn describe_error(op: &str, expected: &Option<Ty>, actual: &Option<Ty>) -> S
     } else {
         format!(
             "`{op}` expects {}, got {}",
-            display_type_detail(expected),
-            display_type_detail(actual)
+            display(expected),
+            display(actual)
         )
     }
 }
@@ -207,16 +227,21 @@ pub fn display_type(ty: &Ty) -> String {
         Ty::Seq { elem } => format!("Seq ({})", display_type(elem)),
         Ty::HmapNil => "{}".into(),
         Ty::HmapOpen => "{..}".into(),
-        Ty::HmapCons { .. } => {
+        Ty::HmapCons { .. } | Ty::HmapOpt { .. } => {
             let mut fields = BTreeMap::new();
             let mut rest = ty;
-            while let Ty::HmapCons {
-                key,
-                value,
-                rest: tail,
-            } = rest
-            {
-                fields.entry(key).or_insert_with(|| display_type(value));
+            loop {
+                let (key, field, tail) = match rest {
+                    Ty::HmapCons { key, value, rest } => (key, display_type(value), rest),
+                    Ty::HmapOpt { key, value, rest } if **value == Ty::Never => {
+                        (key, "absent".into(), rest)
+                    }
+                    Ty::HmapOpt { key, value, rest } => {
+                        (key, format!("{} (optional)", display_type(value)), rest)
+                    }
+                    _ => break,
+                };
+                fields.entry(key).or_insert(field);
                 rest = tail;
             }
             let mut parts: Vec<_> = fields

@@ -1,0 +1,3 @@
+[[require]]
+name = "cljsound"
+path = "lean"

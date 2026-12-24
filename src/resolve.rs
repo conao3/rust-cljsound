@@ -3015,8 +3015,7 @@ fn schema_type(text: &str, n: Node<'_>, depth: usize) -> Option<Ty> {
                 }
             }
             let mut keys = HashSet::new();
-            let mut required: Vec<(String, Ty)> = Vec::new();
-            let mut optional: Vec<(String, Ty)> = Vec::new();
+            let mut fields = Vec::with_capacity(body.len());
             for &entry in body {
                 let entry_nodes = schema_vector(entry)?;
                 let (key_node, is_optional, value_node) = match entry_nodes.as_slice() {
@@ -3047,53 +3046,35 @@ fn schema_type(text: &str, n: Node<'_>, depth: usize) -> Option<Ty> {
                     return None;
                 }
                 match schema_type(text, value_node, depth + 1) {
-                    Some(val_ty) => {
-                        if is_optional {
-                            optional.push((key.into(), val_ty));
-                        } else {
-                            required.push((key.into(), val_ty));
-                        }
-                    }
+                    Some(value) => fields.push((key, is_optional, value)),
                     None => {
                         // An unknown field value means absent keys cannot be proven.
                         closed = false;
                     }
                 }
             }
-            if optional.len() > 3 {
-                closed = false;
-                optional.truncate(3);
-            }
             let base = if closed { Ty::HmapNil } else { Ty::HmapOpen };
-            let req_map = required
-                .into_iter()
-                .rev()
-                .fold(base, |rest, (k, v)| Ty::HmapCons {
-                    key: k,
-                    value: Box::new(v),
-                    rest: Box::new(rest),
-                });
-            let full = optional.into_iter().rev().fold(req_map, |acc, (k, v)| {
-                let with_key = prepend_hmap_field(acc.clone(), &k, &v);
-                join_ty(with_key, acc)
-            });
-            Some(full)
+            Some(
+                fields
+                    .into_iter()
+                    .rev()
+                    .fold(base, |rest, (key, is_optional, value)| {
+                        hmap_field(key, is_optional, value, rest)
+                    }),
+            )
         }
         _ => None,
     }
 }
 
-fn prepend_hmap_field(ty: Ty, key: &str, value: &Ty) -> Ty {
-    match ty {
-        Ty::Union { left, right } => Ty::Union {
-            left: Box::new(prepend_hmap_field(*left, key, value)),
-            right: Box::new(prepend_hmap_field(*right, key, value)),
-        },
-        other => Ty::HmapCons {
-            key: key.into(),
-            value: Box::new(value.clone()),
-            rest: Box::new(other),
-        },
+fn hmap_field(key: &str, optional: bool, value: Ty, rest: Ty) -> Ty {
+    let key = key.into();
+    let value = Box::new(value);
+    let rest = Box::new(rest);
+    if optional {
+        Ty::HmapOpt { key, value, rest }
+    } else {
+        Ty::HmapCons { key, value, rest }
     }
 }
 

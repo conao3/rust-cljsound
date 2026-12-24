@@ -131,7 +131,7 @@ fn reader_conditionals_do_not_count_as_single_arguments() {
         });
         assert_eq!(
             hover.unwrap().contents.value,
-            "Unchecked: reader conditional",
+            "Unchecked: reader conditional (cljsound)",
             "{source}"
         );
     }

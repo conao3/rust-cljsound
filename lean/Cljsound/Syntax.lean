@@ -34,6 +34,7 @@ inductive Ty where
   | hmapNil
   | hmapOpen
   | hmapCons (key : String) (value rest : Ty)
+  | hmapOpt (key : String) (value rest : Ty)
   | vector (elem : Ty)
   | seq (elem : Ty)
   | union (left right : Ty)

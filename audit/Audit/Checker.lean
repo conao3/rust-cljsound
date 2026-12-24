@@ -55,7 +55,8 @@ private def genTy : Nat → Gen Ty
   | fuel + 1 => do
     let a ← genTy fuel
     let b ← genTy fuel
-    Gen.elements [a, b, .union a b, .hmapCons "n" a .hmapNil, .vector a, .seq a] (by simp)
+    Gen.elements [a, b, .union a b, .hmapCons "n" a .hmapNil, .hmapOpt "n" a .hmapOpen,
+      .vector a, .seq a] (by simp)
 
 instance : Arbitrary Finding where
   arbitrary := do
@@ -248,7 +249,10 @@ theorem conjTy_examples :
 theorem assocTy_examples :
     assocTy "n" .int64 (.hmapCons "n" .nil .hmapNil) = some (.hmapCons "n" .int64 .hmapNil) ∧
     assocTy "m" .int64 (.hmapCons "n" .nil .hmapNil) =
-      some (.hmapCons "n" .nil (.hmapCons "m" .int64 .hmapNil)) := by decide
+      some (.hmapCons "n" .nil (.hmapCons "m" .int64 .hmapNil)) ∧
+    assocTy "n" .str (.hmapOpt "n" .int64 .hmapOpen) = some (.hmapCons "n" .str .hmapOpen) ∧
+    assocTy "m" .str (.hmapOpt "n" .int64 .hmapNil) =
+      some (.hmapOpt "n" .int64 (.hmapCons "m" .str .hmapNil)) := by decide
 
 theorem numericResult_examples :
     (numericResult .add .int64 .int64 false).verdict = .accepted .int64 ∧
@@ -321,9 +325,12 @@ theorem subtyCoverage_examples :
 #assay subtyCoverage using subtyCoverage_examples
 
 theorem mapCoverage_examples :
-    mapFields (.hmapCons "a" .int64 .hmapOpen) = some ([("a", .int64)], true) ∧
+    mapFields (.hmapCons "a" .int64 .hmapOpen) = some ([("a", ⟨true, .int64⟩)], true) ∧
+    mapFields (.hmapOpt "a" .int64 .hmapNil) = some ([("a", ⟨false, .int64⟩)], false) ∧
+    mapFields (.hmapOpt "a" .int64 (.hmapCons "a" .int64 .hmapNil)) = none ∧
+    mapHeaded (.hmapOpt "a" .int64 .hmapNil) = true ∧
     mapFields (.hmapCons "a" .int64 (.hmapCons "b" .str .hmapNil)) =
-      some ([("a", .int64), ("b", .str)], false) ∧
+      some ([("a", ⟨true, .int64⟩), ("b", ⟨true, .str⟩)], false) ∧
     mapFields (.hmapCons "a" .int64 (.hmapCons "a" .str .hmapNil)) = none ∧
     mapFields (.hmapCons "a" .int64 (.union .hmapNil .hmapOpen)) = none ∧
     mapFields .str = none ∧
@@ -347,14 +354,77 @@ theorem mapCoverage_examples :
     subtyCoverage (.hmapCons "a" .int64 .hmapOpen)
       (.hmapCons "a" .int64 (.hmapCons "b" .str .hmapNil)) = .mixed := by decide
 
+theorem optionalCoverage_examples :
+    subtyCoverage .hmapNil (.hmapOpt "a" .int64 .hmapNil) = .all ∧
+    subtyCoverage .hmapOpen (.hmapOpt "a" .int64 .hmapOpen) = .mixed ∧
+    subtyCoverage (.hmapCons "a" .int64 .hmapNil) (.hmapOpt "a" .int64 .hmapNil) = .all ∧
+    subtyCoverage (.hmapCons "a" .str .hmapNil) (.hmapOpt "a" .int64 .hmapOpen) = .none ∧
+    subtyCoverage (.hmapCons "a" .never .hmapNil) (.hmapOpt "a" .int64 .hmapNil) = .all ∧
+    subtyCoverage (.hmapCons "b" .str .hmapNil) (.hmapOpt "a" .int64 .hmapNil) = .none ∧
+    subtyCoverage (.hmapCons "b" .str .hmapNil) (.hmapOpt "a" .int64 .hmapOpen) = .all ∧
+    subtyCoverage (.hmapOpt "a" .int64 .hmapNil) (.hmapCons "a" .int64 .hmapNil) = .mixed ∧
+    subtyCoverage (.hmapOpt "a" .str .hmapNil) (.hmapCons "a" .int64 .hmapNil) = .none ∧
+    subtyCoverage (.hmapOpt "a" .never .hmapNil) (.hmapCons "a" .int64 .hmapNil) = .none ∧
+    subtyCoverage (.hmapOpt "a" .int64 .hmapNil) (.hmapOpt "a" .int64 .hmapNil) = .all ∧
+    subtyCoverage (.hmapOpt "a" .str .hmapNil) (.hmapOpt "a" .int64 .hmapNil) = .mixed ∧
+    subtyCoverage (.hmapOpt "a" .never .hmapNil) (.hmapOpt "a" .int64 .hmapNil) = .all ∧
+    subtyCoverage (.hmapOpt "a" .int64 .hmapNil) .hmapNil = .mixed ∧
+    subtyCoverage (.hmapOpt "a" .never .hmapNil) .hmapNil = .all ∧
+    subtyCoverage (.hmapOpt "a" (.union .int64 .str) .hmapNil)
+      (.hmapOpt "a" .int64 .hmapNil) = .mixed := by decide
+
+theorem lookupTy_examples :
+    lookupTy "a" .nil (.hmapCons "a" .int64 .hmapNil) = .int64 ∧
+    lookupTy "b" .nil (.hmapCons "a" .int64 .hmapNil) = .nil ∧
+    lookupTy "a" .nil (.hmapOpt "a" .int64 .hmapNil) = .union .int64 .nil ∧
+    lookupTy "b" .nil (.hmapOpt "a" .int64 (.hmapCons "b" .str .hmapNil)) = .str ∧
+    lookupTy "a" .nil .never = .never ∧
+    lookupTy "a" .nil (.union (.hmapCons "a" .int64 .hmapNil) .nil) = .union .int64 .nil := by
+  decide
+
+theorem lookupHitsOpen_examples :
+    lookupHitsOpen "a" .hmapOpen = true ∧
+    lookupHitsOpen "a" .hmapNil = false ∧
+    lookupHitsOpen "a" (.hmapCons "a" .int64 .hmapOpen) = false ∧
+    lookupHitsOpen "b" (.hmapCons "a" .int64 .hmapOpen) = true ∧
+    lookupHitsOpen "a" (.hmapOpt "a" .int64 .hmapOpen) = false ∧
+    lookupHitsOpen "b" (.hmapOpt "a" .int64 .hmapOpen) = true ∧
+    lookupHitsOpen "a" (.union .hmapOpen .nil) = true ∧
+    lookupHitsOpen "a" (.union .nil .hmapOpen) = true := by decide
+
+theorem refineLookup_examples :
+    refineLookup "a" true .never = .never ∧
+    refineLookup "a" false .hmapOpen = .hmapOpen ∧
+    refineLookup "a" true .hmapNil = .hmapNil ∧
+    refineLookup "a" false .hmapNil = .never ∧
+    refineLookup "a" false (.union .nil (.hmapCons "a" .int64 .hmapNil)) =
+      .hmapCons "a" .int64 .hmapNil ∧
+    refineLookup "a" false (.hmapCons "a" (.union .int64 .nil) .hmapNil) =
+      .hmapCons "a" .int64 .hmapNil ∧
+    refineLookup "a" true (.hmapCons "a" .int64 .hmapNil) = .never ∧
+    refineLookup "b" false (.hmapCons "a" .int64 .hmapNil) = .never ∧
+    refineLookup "b" true (.hmapCons "a" .int64 .hmapNil) = .hmapCons "a" .int64 .hmapNil ∧
+    refineLookup "a" false (.hmapOpt "a" .int64 .hmapOpen) = .hmapCons "a" .int64 .hmapOpen ∧
+    refineLookup "a" true (.hmapOpt "a" .int64 .hmapOpen) = .hmapOpt "a" .never .hmapOpen ∧
+    refineLookup "a" false (.hmapOpt "a" .nil .hmapOpen) = .never ∧
+    refineLookup "b" false (.hmapOpt "a" .int64 .hmapNil) = .never ∧
+    refineLookup "b" true (.hmapOpt "a" .int64 .hmapNil) = .hmapOpt "a" .int64 .hmapNil := by
+  decide
+
 private theorem mapExamplesPass : decide (type_of% mapCoverage_examples) = true :=
   decide_eq_true mapCoverage_examples
 
-private theorem mapAndSubtypeExamplesPass :
-    decide ((type_of% mapCoverage_examples) ∧ (type_of% subtyCoverage_examples)) = true :=
-  decide_eq_true ⟨mapCoverage_examples, subtyCoverage_examples⟩
+private theorem subtypeExamplesPass : decide (type_of% subtyCoverage_examples) = true :=
+  decide_eq_true subtyCoverage_examples
 
+private theorem optionalExamplesPass : decide (type_of% optionalCoverage_examples) = true :=
+  decide_eq_true optionalCoverage_examples
+
+#assay consField using mapExamplesPass
 #assay mapFields using mapExamplesPass
 #assay mapHeaded using mapExamplesPass
-#assay fieldCoverage using mapAndSubtypeExamplesPass
-#assay mapCoverage using mapAndSubtypeExamplesPass
+#assay fieldCoverage using mapExamplesPass subtypeExamplesPass optionalExamplesPass
+#assay mapCoverage using mapExamplesPass subtypeExamplesPass optionalExamplesPass
+#assay lookupTy using lookupTy_examples
+#assay lookupHitsOpen using lookupHitsOpen_examples
+#assay refineLookup using refineLookup_examples

@@ -110,7 +110,7 @@ On the pinned `clojure-lsp` and `leanfran` corpora, `cljsound` resolves **583 / 
 
 ### GitHub Releases (prebuilt binaries)
 
-Download the archive for your platform (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, or `aarch64-apple-darwin`) from [GitHub Releases](https://github.com/conao3/rust-cljsound/releases):
+Download the archive for your platform (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin`, or `aarch64-apple-darwin`) from [GitHub Releases](https://github.com/conao3/rust-cljsound/releases). The `musl` binaries are statically linked: use them on Alpine Linux and on distributions whose glibc is older than that of the current Ubuntu LTS.
 
 ```sh
 mkdir -p ~/.local/bin
@@ -152,17 +152,18 @@ cljsound check src test
 cljsound check src --mode standalone --output json
 cljsound check src --output sarif > cljsound.sarif
 
-# Single-file check (backwards-compatible subcommand)
-cljsound check check-file --path src/app/core.clj --mode standalone --output json
+# Fail on possible type errors too, and when no source file is found
+cljsound check src --deny-warnings --fail-on-empty
 
 # Language server over stdio
-cljsound server run-server --mode parallel
+cljsound server --mode parallel
 ```
 
 - **Modes**: `parallel` (default) focuses on diagnostics derived from map lookups, destructuring, branches, local bindings, and Malli contracts so it pairs cleanly with `clojure-lsp` and `clj-kondo`. `standalone` also reports direct literal errors such as `(inc "s")`.
-- **Output formats and JSON schema**: `text` (default) and `sarif` report 1-based line and UTF-16 column numbers (`sarif` sets `"columnKind": "utf16CodeUnits"`). `json` emits an array of `{ path, range: { start: { line, character }, end: { line, character } }, severity, code, source, message }` objects (`check-file` omits `path`), where `line` and `character` are 0-based UTF-16 offsets, `severity` is `1` (definite type error) or `2` (possible type error warning), `code` is `"definite-type-error"` or `"possible-type-error"`, and `source` is `"cljsound"`.
+- **Output formats and JSON schema**: `text` (default) and `sarif` report 1-based line and UTF-16 column numbers (`sarif` sets `"columnKind": "utf16CodeUnits"`). `json` emits an array of `{ path, range: { start: { line, character }, end: { line, character } }, severity, code, source, message }` objects, where `line` and `character` are 0-based UTF-16 offsets, `severity` is `1` (definite type error) or `2` (possible type error warning), `code` is `"definite-type-error"` or `"possible-type-error"`, and `source` is `"cljsound"`.
 - **Path discovery and symlinks**: explicit file or directory arguments passed on the command line follow symbolic links and are deduplicated by canonical path. Recursive directory walks inspect regular `.clj` and `.cljc` files, do not follow symbolic links inside directories, and skip `.git`, `.cpcache`, `.clj-kondo`, `.lsp`, `.leanfran`, `.lake`, `target`, and `node_modules`.
-- **Exit codes**: `0` when no definite type errors are found (possible type errors are warnings and do not fail the build), `1` when one or more definite type errors are found, `2` on I/O or usage errors.
+- **Exit codes**: `0` when no definite type errors are found (possible type errors are warnings and do not fail the build), `1` when one or more definite type errors are found, `2` on I/O or usage errors. `--deny-warnings` also returns `1` for possible type errors, and `--fail-on-empty` returns `2` when no `.clj` or `.cljc` file is found.
+- **Unreadable files**: a file that cannot be read as UTF-8 text is listed on standard error. The other files are still checked and reported, and the exit code is `2`.
 
 ### GitHub Actions (Code Scanning)
 
@@ -181,7 +182,6 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: conao3/rust-cljsound@v0.5.0
         with:
-          version: v0.5.0
           paths: src
           output: sarif
           sarif-file: cljsound.sarif
@@ -191,6 +191,8 @@ jobs:
         with:
           sarif_file: cljsound.sarif
 ```
+
+The action installs the `cljsound` release it belongs to, so pinning the action also pins the binary. Set the `version` input to another release tag, or to `latest`, to override it.
 
 ## Malli input contracts
 
@@ -224,7 +226,7 @@ jobs:
      [(inc (:line position)) (inc (:character position))])
    ```
 
-Supported schemas include `:int`, `:boolean`, `:string`, `:keyword`, `:nil`, `:any`, `[:maybe T]`, `[:or ...]`, `[:enum ...]`, `[:vector T]`, `[:sequential T]`, multi-arity `[:function [:=> ...] ...]`, and both **open** (`[:map ...]`) and **closed** (`[:map {:closed true} ...]`) maps with required or `{:optional true}` keyword fields. Open maps type their declared fields while keeping undeclared keys unchecked (never falsely assuming absence).
+Supported schemas include `:int`, `:boolean`, `:string`, `:keyword`, `:nil`, `:any`, `[:maybe T]`, `[:or ...]`, `[:enum ...]`, `[:vector T]`, `[:sequential T]`, multi-arity `[:function [:=> ...] ...]`, and both **open** (`[:map ...]`) and **closed** (`[:map {:closed true} ...]`) maps with required or `{:optional true}` keyword fields. Open maps type their declared fields while keeping undeclared keys unchecked (never falsely assuming absence). An optional field may be absent: a present value must have the declared type, a lookup includes the fallback (`nil` by default), and `(some? (:k m))` narrows the field to a present one.
 
 For both same-file and cross-file (`ns` `:require` `:as`, `:refer`, `:rename`, `:refer :all`, and fully qualified `ns/var`) public `defn` contracts, `cljsound check` and the LSP server index workspace contracts across `.clj` / `.cljc` files, check call-site arguments against declared parameter schemas, and propagate declared return types through `let`, `when-let`/`if-let`/`if-some`/`when-some`, threading pipelines, and core calls. In LSP mode, editing a schema in one buffer automatically updates diagnostics in dependent open buffers. Resulting hovers and diagnostics are labeled `(under the Malli input contract)`.
 
@@ -281,7 +283,7 @@ behavior are outside the Lean proof.
 
 ## Editor integration (LSP)
 
-Run `cljsound server run-server` as an add-on alongside `clojure-lsp` for live diagnostics and type hover. Clients can override the mode with `initializationOptions.mode`. The server accepts incremental edits using UTF-16 positions and still accepts full-document updates. Workspace contracts are indexed at startup and refreshed as buffers are opened or edited; external edits to closed files (for example via `git checkout`) take effect when those files are opened or the server is restarted.
+Run `cljsound server` as an add-on alongside `clojure-lsp` for live diagnostics and type hover. Clients can override the mode with `initializationOptions.mode`. Hovers are Markdown such as `` `Int64` (cljsound) ``, or plain text for clients that do not list `markdown` in `hover.contentFormat`. The server accepts incremental edits using UTF-16 positions and still accepts full-document updates. Workspace contracts are indexed at startup and refreshed as buffers are opened or edited; external edits to closed files (for example via `git checkout`) take effect when those files are opened or the server is restarted.
 
 ### Emacs (`lsp-mode`)
 
@@ -289,7 +291,7 @@ Run `cljsound server run-server` as an add-on alongside `clojure-lsp` for live d
 (with-eval-after-load 'lsp-mode
   (lsp-register-client
    (make-lsp-client
-    :new-connection (lsp-stdio-connection '("cljsound" "server" "run-server"))
+    :new-connection (lsp-stdio-connection '("cljsound" "server"))
     :activation-fn (lsp-activate-on "clojure")
     :add-on? t
     :server-id 'cljsound)))
@@ -303,7 +305,7 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
   callback = function(event)
     vim.lsp.start({
       name = "cljsound",
-      cmd = { "cljsound", "server", "run-server" },
+      cmd = { "cljsound", "server" },
       root_dir = vim.fs.root(event.buf, { "deps.edn", "project.clj", ".git" })
         or vim.fs.dirname(vim.api.nvim_buf_get_name(event.buf)),
     }, { bufnr = event.buf })
@@ -356,6 +358,7 @@ For example, covering `conj` on vectors and sequences means `conjValue_sound` pr
 - **Verified core:** literals, local variables, closed and open keyword maps, local `let`, `if`, `some?`, `nil?`, `not`, `and`, `or`, two- and three-argument `get`, keyword lookup, map destructuring guards (`destructMap`), vectors and sequences, `first`, `rest`, `next`, `count`, `assoc` on keyword maps, `conj` on `nil`/vectors/sequences, and integer `inc`, `+`, `-`, `*`, and numeric comparisons (including unary `+`/`*` preserving `nil` and short-circuiting comparison chains).
 - **Occurrence typing:** a test yields refinements of local bindings for its true and false outcomes (`refineEnv`, proved sound by `refineEnv_sound`). `some?`, `nil?`, bare local truthiness, `not`, and `(some? (:k m))` are understood; `and` operands and the true branch see earlier operands' true outcomes, and `or` operands and the false branch see earlier operands' false outcomes. `if`, `when`, `when-not`, `if-not`, and `cond` clauses use these refinements, so `(and (some? x) (f x))` and `(if (nil? x) false (f x))` check `(f x)` with `x` narrowed from `[:maybe :string]` to `:string`. The false branch of a multi-operand `and` and the true branch of a multi-operand `or` are not refined.
 - **Definite diagnostics:** every error-level diagnostic is justified by `checkModule_definite_sound` (via `definiteFinding_sound`): each finding with a definite verdict comes from a primitive call (`inc`, numeric operators, unary `+`/`*`, wrong arity, or a Malli-checked argument) at a site whose type environment may be refined by `if`, `when`, `cond`, `and`, `or`, and `not` tests or extended by `let`. Whenever evaluation reaches that site (`Reach`, which follows the test outcome that selects a branch or operand) with the call's operands evaluated, the call fails definitely (`DefiniteFailure`): a primitive call raises a modeled type error, and a Malli-checked argument has a value outside the declared parameter type in the model (`subtyCoverage_none_sound`). Contract positions are entered under their assumptions. Malli arguments and returns match their declared types, and successful Clantic returns match the shape inferred by the resolver.
+- **Map types describe key lookups:** a map has a map type when each required key is present with a value of its field type, each optional key is absent or has such a value, and a closed map has no other key. The order of entries is irrelevant (`hasType_hmap_congr`), so a map literal and a contract may list their keys in different orders.
 - **Map contracts with an unknown field layout are warnings:** a Malli-checked argument compared against a map type is a definite error only when both map types have a closed or open spine with distinct keys; any other pair of map types (a duplicated key or a union tail) yields a possible type error.
 - **Lowered into the core by the Rust resolver:** map destructuring (`{:keys [...]}`, `{:ns/keys [...]}`, `{sym :kw}`, nested patterns, `:or`, `:as`), vector destructuring (`[a b & more :as v]`), `when`, `when-not`, `if-not`, `when-let`, `when-some`, `if-let`, `if-some`, `cond`, `case`, `->`, `->>`, `some->`, `some->>`, `cond->`, `cond->>`, `loop`, `defmethod`, and single-/multi-arity `defn`/`defn-`.
 
@@ -376,15 +379,16 @@ The Lean theorem applies to the formal model, not arbitrary JVM Clojure executio
 
 ```sh
 nix run . -- --version
+nix develop --command leanfran --lang rust sync
 nix develop --command make check
 nix build
 nix develop --command make audit
 nix develop --command make check-oracle
 ```
 
-`make check` runs formatting (`nix fmt -- --ci`), Clippy (`-D warnings`), the Lean 4 proof build (`lake -d lean build --wfail`), generated-file drift checks, Rust unit/CLI/LSP tests, and the Lean-vs-Rust parity test. It also runs leankeel on `lean/Cljsound` and `lean/LeanRustGen/Embed` using [leankeel.toml](leankeel.toml).
+`make check` runs formatting (`nix fmt -- --ci`), Clippy (`-D warnings`), the Lean 4 proof build (`lake -d lean build --wfail`), generated-file drift checks (`leanfran --lang rust sync` with the `leanfran` release that `Cargo.toml` pins), Rust unit/CLI/LSP tests, and the Lean-vs-Rust parity test. It also runs leankeel on `lean/Cljsound` and the embedded Lean blocks using [leankeel.toml](leankeel.toml).
 
-`make audit` runs the pinned [leanassay](https://github.com/conao3/lean-leanassay/tree/da091b2d76c449ecb2894de1e7f9650c5a2edb0f) mutation audit on the Lean checker, generated embedding wrappers, and byte-span definitions. Of 294 mutants, the audit reports 181 killed, 41 equivalent, and 72 stillborn, with zero holes, untested mutants, or timeouts.
+`make audit` runs the pinned [leanassay](https://github.com/conao3/lean-leanassay/tree/da091b2d76c449ecb2894de1e7f9650c5a2edb0f) mutation audit on the Lean checker, generated embedding wrappers, and byte-span definitions. Of 436 mutants, the audit reports 285 killed, 42 equivalent, and 109 stillborn, with zero holes, untested mutants, or timeouts.
 
 `make check-oracle` compares the Lean reference evaluator against JVM Clojure 1.12.8.
 
@@ -392,10 +396,16 @@ nix develop --command make check-oracle
 
 Publishing uses OIDC Trusted Publishing configured for `conao3/rust-cljsound` (`release.yml`) on both [crates.io](https://crates.io/docs/trusted-publishing) and [npm](https://docs.npmjs.com/trusted-publishers) (using the repository's `npm` GitHub Actions environment for `cljsound-content-mapper`).
 
-Dispatch `.github/workflows/release.yml` on `master` to bump `Cargo.toml`, `Cargo.lock`, and `npm/cljsound-content-mapper/package.json`, push the version commit and `vX.Y.Z` tag, publish `cljsound` to crates.io and `cljsound-content-mapper` to npm via OIDC, build release tarballs across Linux (`x86_64`/`aarch64`) and macOS (`x86_64`/`aarch64`), and create a GitHub Release with `SHA256SUMS`:
+Dispatch `.github/workflows/release.yml` on `master` to bump `Cargo.toml`, `Cargo.lock`, `npm/cljsound-content-mapper/package.json`, and the default version of `action.yml`, push the version commit and `vX.Y.Z` tag, publish `cljsound` to crates.io and `cljsound-content-mapper` to npm via OIDC, build release tarballs across Linux (`x86_64`/`aarch64`, glibc and musl) and macOS (`x86_64`/`aarch64`), and create a GitHub Release with `SHA256SUMS`:
 
 ```sh
 gh workflow run release.yml --repo conao3/rust-cljsound --ref master -f version_bump=minor
+```
+
+If a job fails after the tag is pushed, resume the release from that tag. `job` selects `crates-io`, `npm`, `github-release`, or `all` (default), and packages and releases that are already published are skipped:
+
+```sh
+gh workflow run release.yml --repo conao3/rust-cljsound --ref master -f version_bump=resume -f tag=v0.5.0 -f job=npm
 ```
 
 Licensed under Apache-2.0.

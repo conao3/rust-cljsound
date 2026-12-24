@@ -105,32 +105,33 @@ fn is_clojure_source(path: &Path) -> bool {
         .is_some_and(|ext| matches!(ext, "clj" | "cljc"))
 }
 
-pub fn check_file(path: &Path, mode: Mode) -> io::Result<Vec<Diagnostic>> {
-    let text = fs::read_to_string(path).map_err(|error| io_error_with_path(path, error))?;
-    let mut parser = clojure_parser().map_err(io::Error::other)?;
-    if let Some(parsed) = ParsedSource::parse(&mut parser, &text)
-        && parsed.root().has_error()
-    {
-        eprintln!(
-            "cljsound: warning: {}: syntax error, some forms were not checked",
-            normalize_path(path)
-        );
-    }
-    let doc = Document::check(text, 0)?;
-    Ok(doc.diagnostics(mode))
+/// The result of checking a set of files.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub diagnostics: Vec<FileDiagnostic>,
+    /// Number of discovered source files, including unreadable ones.
+    pub files: usize,
+    /// Files that could not be read as UTF-8 text, and why.
+    pub unreadable: Vec<io::Error>,
 }
 
-pub fn check_paths(inputs: &[PathBuf], mode: Mode) -> io::Result<Vec<FileDiagnostic>> {
+pub fn check_paths(inputs: &[PathBuf], mode: Mode) -> io::Result<Report> {
     let files = collect_paths(inputs)?;
-    if files.is_empty() {
-        eprintln!("cljsound: warning: no .clj or .cljc files found");
-        return Ok(Vec::new());
-    }
+    let mut report = Report {
+        files: files.len(),
+        ..Report::default()
+    };
     let mut sources = Vec::with_capacity(files.len());
     let mut workspace = WorkspaceContracts::new();
     let mut parser = clojure_parser().map_err(io::Error::other)?;
     for path in files {
-        let text = fs::read_to_string(&path).map_err(|error| io_error_with_path(&path, error))?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) => {
+                report.unreadable.push(io_error_with_path(&path, error));
+                continue;
+            }
+        };
         if let Some(parsed) = ParsedSource::parse(&mut parser, &text) {
             if parsed.root().has_error() {
                 eprintln!(
@@ -144,19 +145,21 @@ pub fn check_paths(inputs: &[PathBuf], mode: Mode) -> io::Result<Vec<FileDiagnos
         }
         sources.push((path, text));
     }
-    let mut all = Vec::new();
     for (path, text) in sources {
         let doc = Document::check_with_contracts(text, 0, &workspace)?;
-        let diagnostics = doc.diagnostics(mode);
         let display = normalize_path(&path);
-        for diagnostic in diagnostics {
-            all.push(FileDiagnostic {
-                path: display.clone(),
-                diagnostic,
-            });
-        }
+        report
+            .diagnostics
+            .extend(
+                doc.diagnostics(mode)
+                    .into_iter()
+                    .map(|diagnostic| FileDiagnostic {
+                        path: display.clone(),
+                        diagnostic,
+                    }),
+            );
     }
-    Ok(all)
+    Ok(report)
 }
 
 pub fn format_text_line(path: &str, diag: &Diagnostic) -> String {

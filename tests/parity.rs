@@ -21,7 +21,7 @@ fn tag(v: V) -> String {
         } => format!("definite:{code}:String<-Nil"),
         V::PossibleTypeError {
             code,
-            expected: Some(T::HmapCons { .. }),
+            expected: Some(T::HmapCons { .. } | T::HmapOpt { .. }),
             ..
         } => format!("possible-map:{code}"),
         V::PossibleTypeError {
@@ -32,8 +32,34 @@ fn tag(v: V) -> String {
         } if matches!((left.as_ref(), right.as_ref()), (T::Int64, T::Str)) => {
             format!("possible:{code}:Int64|String")
         }
+        V::DefiniteTypeError {
+            code,
+            expected: Some(T::HmapOpt { .. }),
+            ..
+        } => format!("definite-map:{code}"),
+        V::Accepted { .. } => "accepted".into(),
         V::Unchecked { reason } => format!("unchecked:{reason}"),
         other => panic!("unexpected verdict: {other:?}"),
+    }
+}
+
+fn optional_n() -> T {
+    T::HmapOpt {
+        key: "n".into(),
+        value: Box::new(T::Int64),
+        rest: Box::new(T::HmapOpen),
+    }
+}
+
+fn check_optional(value: E) -> E {
+    E::CheckArg {
+        callee: "h".into(),
+        expected: optional_n(),
+        arg: Box::new(E::Entry {
+            key: "n".into(),
+            value: Box::new(value),
+            rest: Box::new(E::EmptyMap),
+        }),
     }
 }
 
@@ -250,11 +276,30 @@ fn same_ast_has_the_same_verdicts_and_hover_in_lean_and_rust() {
                 right: Box::new(at(100, 109, check_str(var0()))),
             }),
         },
+        check_optional(E::Str { value: "s".into() }),
+        check_optional(E::Int64 { value: 1 }),
+        E::CheckArg {
+            callee: "h".into(),
+            expected: optional_n(),
+            arg: Box::new(E::EmptyMap),
+        },
+        E::AssumeInputs {
+            inputs: vec![Some(optional_n())],
+            body: Box::new(at(
+                130,
+                140,
+                inc(E::Get {
+                    map: Box::new(var0()),
+                    key: Box::new(E::Kw { name: "n".into() }),
+                    fallback: Box::new(E::Int64 { value: 0 }),
+                }),
+            )),
+        },
     ]);
     let (verdicts, findings): (Vec<_>, Vec<_>) = checked.into_iter().unzip();
     let mut lines: Vec<_> = verdicts.into_iter().map(tag).collect();
     let findings: Vec<_> = findings.into_iter().flatten().collect();
-    for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70, 90, 100, 110, 112, 121] {
+    for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70, 90, 100, 110, 112, 121, 130] {
         lines.push(match hover_at(findings.clone(), cursor) {
             Some(f) => format!(
                 "{}:{}:{}:{}:{}",

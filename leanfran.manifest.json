@@ -1,0 +1,31 @@
+{
+  "format": "leanfran-manifest",
+  "version": 1,
+  "languages": {
+    "rust": {
+      "compiler": "8/4.35.0",
+      "require": [
+        {
+          "name": "cljsound",
+          "path": "lean"
+        }
+      ],
+      "inputs": "4992d4706659cc1cae066d99bdc99bfcb28ce8c1f7a42869a4e47415da32a285",
+      "blocks": [
+        {
+          "name": "cljsound::checker::generated",
+          "source": "src/checker.rs",
+          "hash": "fd6bf0479fa136d8ed29fde2d4d0a5a667a3dee60e0549bd64f598e03270b346",
+          "files": [".leanfran/rust/cache/fd6bf0479fa136d8ed29fde2d4d0a5a667a3dee60e0549bd64f598e03270b346.rs"]
+        },
+        {
+          "name": "cljsound::parse::span",
+          "source": "src/parse.rs",
+          "hash": "67e163e94b44a758303b6bec3e7be4b4e4dbfc2155ffc0a90120da3ecacf49d6",
+          "files": [".leanfran/rust/cache/67e163e94b44a758303b6bec3e7be4b4e4dbfc2155ffc0a90120da3ecacf49d6.rs"]
+        }
+      ],
+      "files": []
+    }
+  }
+}

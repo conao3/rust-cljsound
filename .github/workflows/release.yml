@@ -4,13 +4,28 @@ on:
   workflow_dispatch:
     inputs:
       version_bump:
-        description: Version bump type
+        description: Version bump type, or resume to finish the release of an existing tag
         required: true
         type: choice
         options:
           - patch
           - minor
           - major
+          - resume
+      tag:
+        description: "resume only: existing release tag (for example v0.5.0)"
+        required: false
+        type: string
+      job:
+        description: "resume only: job to run again"
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - crates-io
+          - npm
+          - github-release
 
 permissions:
   contents: read
@@ -20,7 +35,7 @@ concurrency:
 
 env:
   CRATE: cljsound
-  VERSION_FILES: Cargo.toml Cargo.lock npm/cljsound-content-mapper/package.json
+  VERSION_FILES: Cargo.toml Cargo.lock npm/cljsound-content-mapper/package.json action.yml
   DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
   CARGO_TERM_COLOR: always
 
@@ -30,13 +45,13 @@ defaults:
 
 jobs:
   check:
-    name: Bump version
+    name: Choose version
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ steps.version.outputs.version || steps.resume.outputs.version }}
     steps:
       - name: Require the default branch
         run: |
@@ -44,12 +59,28 @@ jobs:
             echo "::error::Dispatch the release workflow from $DEFAULT_BRANCH."
             exit 1
           fi
+      - name: Resolve the tag to resume
+        id: resume
+        if: inputs.version_bump == 'resume'
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Set tag to an existing release tag such as v0.5.0."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7.0.1
+        if: inputs.version_bump != 'resume'
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@v32.1.1
+        if: inputs.version_bump != 'resume'
       - name: Choose version
         id: version
+        if: inputs.version_bump != 'resume'
         env:
           BUMP: ${{ inputs.version_bump }}
           GH_TOKEN: ${{ github.token }}
@@ -68,31 +99,38 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Commit version bump
+        if: inputs.version_bump != 'resume'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" Cargo.toml
           sed -i "0,/\"version\": \".*\"/s//\"version\": \"$VERSION\"/" npm/cljsound-content-mapper/package.json
+          sed -i "0,/^    default: v.*/s//    default: v$VERSION/" action.yml
           nix develop --command cargo update --workspace
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           read -ra files <<< "$VERSION_FILES"
           git commit -m "Bump version to $VERSION" -- "${files[@]}"
       - name: Verify build and checks
+        if: inputs.version_bump != 'resume'
         run: |
           nix develop --command make check audit check-oracle
-          LEANFRAN_OFFLINE=1 nix develop --command cargo publish --locked --dry-run
+          nix develop --command cargo publish --locked --dry-run
       - uses: actions/setup-node@v7.1.0
+        if: inputs.version_bump != 'resume'
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org
       - name: Verify npm package
+        if: inputs.version_bump != 'resume'
         run: |
           cmp -s LICENSE npm/cljsound-content-mapper/LICENSE
           (cd npm/cljsound-content-mapper && npm publish --dry-run --access public --ignore-scripts)
       - name: Bundle the version commit
+        if: inputs.version_bump != 'resume'
         run: git bundle create "$RUNNER_TEMP/release.bundle" "$GITHUB_SHA..HEAD"
       - uses: actions/upload-artifact@v7.0.2
+        if: inputs.version_bump != 'resume'
         with:
           name: release-bundle
           path: ${{ runner.temp }}/release.bundle
@@ -101,6 +139,7 @@ jobs:
   build-binaries:
     name: Build ${{ matrix.target }}
     needs: [check]
+    if: inputs.version_bump != 'resume' || inputs.job == 'all' || inputs.job == 'github-release'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -113,6 +152,10 @@ jobs:
             os: ubuntu-latest
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
           - target: x86_64-apple-darwin
             os: macos-15
           - target: aarch64-apple-darwin
@@ -120,13 +163,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.version_bump == 'resume' && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v8.0.2
+        if: inputs.version_bump != 'resume'
         with:
           name: release-bundle
           path: ${{ runner.temp }}
       - name: Checkout version commit
+        if: inputs.version_bump != 'resume'
         run: |
           git fetch "$RUNNER_TEMP/release.bundle" HEAD
           git checkout --detach FETCH_HEAD
@@ -134,9 +179,14 @@ jobs:
         run: rustup toolchain install
       - name: Add the build target
         run: rustup target add ${{ matrix.target }}
+      - name: Install the musl C compiler
+        if: endsWith(matrix.target, '-musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          echo "TARGET_CC=musl-gcc" >> "$GITHUB_ENV"
       - name: Build release binary
         env:
-          LEANFRAN_OFFLINE: "1"
           TARGET: ${{ matrix.target }}
         run: cargo build --locked --release --target "$TARGET"
       - name: Smoke test release binary
@@ -144,6 +194,15 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: ./target/"$TARGET"/release/"$CRATE" --version
+      - name: Check that the musl binary is static
+        if: endsWith(matrix.target, '-musl')
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if readelf -d "target/$TARGET/release/$CRATE" | grep -F '(NEEDED)'; then
+            echo "::error::The musl binary needs shared libraries."
+            exit 1
+          fi
       - name: Archive binary
         env:
           TARGET: ${{ matrix.target }}
@@ -156,6 +215,7 @@ jobs:
   tag:
     name: Push commit and tag
     needs: [check, build-binaries]
+    if: inputs.version_bump != 'resume'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -191,6 +251,10 @@ jobs:
   publish:
     name: Publish to crates.io
     needs: [check, tag]
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (needs.tag.result == 'success' ||
+      (inputs.version_bump == 'resume' && (inputs.job == 'all' || inputs.job == 'crates-io')))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -208,12 +272,22 @@ jobs:
       - name: Publish crate
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-          LEANFRAN_OFFLINE: "1"
-        run: cargo publish --locked
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          if curl -fsS "https://index.crates.io/cl/js/$CRATE" |
+            jq -e --arg version "$VERSION" 'select(.vers == $version)' > /dev/null; then
+            echo "::notice::$CRATE $VERSION is already on crates.io."
+            exit 0
+          fi
+          cargo publish --locked
 
   publish-npm:
     name: Publish to npm
     needs: [check, tag]
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (needs.tag.result == 'success' ||
+      (inputs.version_bump == 'resume' && (inputs.job == 'all' || inputs.job == 'npm')))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -234,13 +308,24 @@ jobs:
       - run: npm install -g npm@latest
       - run: npm --version
       - name: Publish npm package
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
+          package=cljsound-content-mapper
+          if [[ "$(npm view "$package@$VERSION" version 2> /dev/null || true)" == "$VERSION" ]]; then
+            echo "::notice::$package $VERSION is already on npm."
+            exit 0
+          fi
           cp LICENSE npm/cljsound-content-mapper/LICENSE
           (cd npm/cljsound-content-mapper && npm publish --provenance --access public --ignore-scripts)
 
   github-release:
     name: Create GitHub Release
     needs: [check, publish, publish-npm, build-binaries]
+    if: >-
+      !cancelled() && needs.build-binaries.result == 'success' &&
+      ((needs.publish.result == 'success' && needs.publish-npm.result == 'success') ||
+      (inputs.version_bump == 'resume' && inputs.job == 'github-release'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -256,4 +341,18 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
-        run: gh release create "v$VERSION" artifacts/*.tar.gz artifacts/SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag --title "$CRATE v$VERSION" --generate-notes
+        run: |
+          export GH_REPO="$GITHUB_REPOSITORY"
+          draft=$(gh release view "v$VERSION" --json isDraft --jq .isDraft || true)
+          case "$draft" in
+            false)
+              echo "::notice::Release v$VERSION is already published."
+              ;;
+            true)
+              gh release upload "v$VERSION" artifacts/*.tar.gz artifacts/SHA256SUMS --clobber
+              gh release edit "v$VERSION" --draft=false
+              ;;
+            *)
+              gh release create "v$VERSION" artifacts/*.tar.gz artifacts/SHA256SUMS --verify-tag --title "$CRATE v$VERSION" --generate-notes
+              ;;
+          esac

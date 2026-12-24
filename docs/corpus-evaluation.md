@@ -148,7 +148,7 @@ external parameter.
 | leanfran | 7 | 0 → 0 | 0 → 1 | 0 → 0 |
 
 With the contract, the original `(:line position)` and `(inc (:line position))`
-both hover as `Int64 (under the Malli input contract)`. The mutated lookup
+both hover as `` `Int64` (cljsound) (under the Malli input contract) ``. The mutated lookup
 hovers as `Nil` under that same assumption. Its enclosing increment has a
 definite type error. The leanfran increment hovers as `Unchecked: external
 input` in the original and as a definite type error in the mutant, even

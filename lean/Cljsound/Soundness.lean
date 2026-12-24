@@ -3,6 +3,118 @@ import Cljsound.Semantics
 
 namespace Cljsound
 
+def eraseKey (key : String) (entries : List (String × Val)) : List (String × Val) :=
+  entries.filter fun entry => entry.1 != key
+
+theorem lookup_cons_ne {k k' : String} {x : β} {l : List (String × β)} (h : k' ≠ k) :
+    ((k, x) :: l).lookup k' = l.lookup k' := by
+  have hb : (k' == k) = false := by simp [h]
+  simp [List.lookup, hb]
+
+theorem lookup_eraseKey_self (key : String) (entries : List (String × Val)) :
+    (eraseKey key entries).lookup key = none := by
+  induction entries with
+  | nil => rfl
+  | cons entry rest ih =>
+    obtain ⟨k, x⟩ := entry
+    by_cases h : k = key
+    · simpa [eraseKey, h] using ih
+    · have hs : eraseKey key ((k, x) :: rest) = (k, x) :: eraseKey key rest := by
+        simp [eraseKey, h]
+      rw [hs, lookup_cons_ne (Ne.symm h), ih]
+
+theorem lookup_eraseKey_ne {k key : String} (h : k ≠ key) (entries : List (String × Val)) :
+    (eraseKey key entries).lookup k = entries.lookup k := by
+  induction entries with
+  | nil => rfl
+  | cons entry rest ih =>
+    obtain ⟨k', x⟩ := entry
+    by_cases hk : k' = key
+    · subst k'
+      rw [lookup_cons_ne h, ← ih]
+      simp [eraseKey]
+    · have hs : eraseKey key ((k', x) :: rest) = (k', x) :: eraseKey key rest := by
+        simp [eraseKey, hk]
+      rw [hs]
+      simp only [List.lookup, ih]
+
+theorem eraseKey_of_lookup_none {key : String} {entries : List (String × Val)}
+    (h : entries.lookup key = none) : eraseKey key entries = entries := by
+  induction entries with
+  | nil => rfl
+  | cons entry rest ih =>
+    obtain ⟨k, x⟩ := entry
+    by_cases hk : key = k
+    · simp [List.lookup, hk] at h
+    · rw [lookup_cons_ne hk] at h
+      have hs : eraseKey key ((k, x) :: rest) = (k, x) :: eraseKey key rest := by
+        simp [eraseKey, Ne.symm hk]
+      rw [hs, ih h]
+
+theorem getValue_eraseKey_self (key : String) (entries : List (String × Val)) (d : Val) :
+    getValue (.hmap (eraseKey key entries)) (.kw key) d = d := by
+  simp [getValue, lookup_eraseKey_self]
+
+theorem getValue_eraseKey_ne {k key : String} (h : k ≠ key) (entries : List (String × Val))
+    (d : Val) :
+    getValue (.hmap (eraseKey key entries)) (.kw k) d = getValue (.hmap entries) (.kw k) d := by
+  simp [getValue, lookup_eraseKey_ne h]
+
+theorem lookup_assocEntries_self (key : String) (v : Val) (entries : List (String × Val)) :
+    (assocEntries key v entries).lookup key = some v := by
+  induction entries with
+  | nil => simp [assocEntries]
+  | cons entry rest ih =>
+    obtain ⟨k, x⟩ := entry
+    by_cases h : key = k
+    · simp [assocEntries, h]
+    · have hb : (key == k) = false := beq_eq_false_iff_ne.mpr h
+      simp [assocEntries, List.lookup, hb, ih]
+
+theorem lookup_assocEntries_ne {k key : String} (h : k ≠ key) (v : Val)
+    (entries : List (String × Val)) :
+    (assocEntries key v entries).lookup k = entries.lookup k := by
+  induction entries with
+  | nil => simp [assocEntries, lookup_cons_ne h]
+  | cons entry rest ih =>
+    obtain ⟨k', x⟩ := entry
+    by_cases hk : key = k'
+    · subst k'
+      simp [assocEntries, lookup_cons_ne h]
+    · have hb : (key == k') = false := beq_eq_false_iff_ne.mpr hk
+      simp only [assocEntries, hb, Bool.false_eq_true, ite_false, List.lookup, ih]
+
+theorem eraseKey_assocEntries_self (key : String) (v : Val) (entries : List (String × Val)) :
+    eraseKey key (assocEntries key v entries) = eraseKey key entries := by
+  induction entries with
+  | nil => simp [assocEntries, eraseKey]
+  | cons entry rest ih =>
+    obtain ⟨k, x⟩ := entry
+    by_cases h : key = k
+    · simp [assocEntries, eraseKey, h]
+    · have hb : (key == k) = false := beq_eq_false_iff_ne.mpr h
+      simp only [eraseKey] at ih
+      simp [assocEntries, eraseKey, hb, ih, List.filter_cons]
+
+theorem eraseKey_assocEntries_ne {k key : String} (h : k ≠ key) (v : Val)
+    (entries : List (String × Val)) :
+    eraseKey k (assocEntries key v entries) = assocEntries key v (eraseKey k entries) := by
+  induction entries with
+  | nil => simp [assocEntries, eraseKey, Ne.symm h]
+  | cons entry rest ih =>
+    obtain ⟨k', x⟩ := entry
+    simp only [eraseKey] at ih
+    by_cases hk : key = k'
+    · subst k'
+      simp [assocEntries, eraseKey, Ne.symm h]
+    · have hb : (key == k') = false := beq_eq_false_iff_ne.mpr hk
+      by_cases he : k' = k
+      · subst k'
+        simp [assocEntries, eraseKey, hb, ih]
+      · simp [assocEntries, eraseKey, hb, he, ih]
+
+/-- Map types describe key lookups, so the order of a map's entries is irrelevant.
+The tail of a field is a type of the map without that field's key. -/
 def HasType (v : Val) : Ty → Prop
   | .never => False
   | .nil => v = .nil
@@ -13,12 +125,43 @@ def HasType (v : Val) : Ty → Prop
   | .kwLit k => v = .kw k
   | .hmapNil => v = .hmap []
   | .hmapOpen => ∃ entries, v = .hmap entries
-  | .hmapCons key field rest => ∃ value entries,
-    v = .hmap ((key, value) :: entries) ∧ HasType value field ∧
-    HasType (.hmap entries) rest
+  | .hmapCons key field rest => ∃ entries, v = .hmap entries ∧
+    (∃ value, entries.lookup key = some value ∧ HasType value field) ∧
+    HasType (.hmap (eraseKey key entries)) rest
+  | .hmapOpt key field rest => ∃ entries, v = .hmap entries ∧
+    (∀ value, entries.lookup key = some value → HasType value field) ∧
+    HasType (.hmap (eraseKey key entries)) rest
   | .vector elem => ∃ items, v = .vector items ∧ ∀ x ∈ items, HasType x elem
   | .seq elem => ∃ items, v = .seq items ∧ ∀ x ∈ items, HasType x elem
   | .union l r => HasType v l ∨ HasType v r
+
+private theorem lookup_eraseKey_congr {l r : List (String × Val)}
+    (h : ∀ k, l.lookup k = r.lookup k) (key k : String) :
+    (eraseKey key l).lookup k = (eraseKey key r).lookup k := by
+  by_cases hk : k = key
+  · subst k; rw [lookup_eraseKey_self, lookup_eraseKey_self]
+  · rw [lookup_eraseKey_ne hk, lookup_eraseKey_ne hk, h]
+
+/-- Maps with the same lookups have the same types, whatever the order of their entries. -/
+theorem hasType_hmap_congr {l r : List (String × Val)} {t : Ty}
+    (h : ∀ k, l.lookup k = r.lookup k) (hl : HasType (.hmap l) t) : HasType (.hmap r) t := by
+  induction t generalizing l r with
+  | hmapNil =>
+    cases Val.hmap.inj hl
+    cases r with
+    | nil => rfl
+    | cons entry rest => simpa [List.lookup] using h entry.1
+  | hmapOpen => exact ⟨r, rfl⟩
+  | hmapCons key field rest _ ih =>
+    obtain ⟨_, he, ⟨value, hLookup, hValue⟩, hRest⟩ := hl
+    cases he
+    exact ⟨r, rfl, ⟨value, by rw [← h, hLookup], hValue⟩, ih (lookup_eraseKey_congr h key) hRest⟩
+  | hmapOpt key field rest _ ih =>
+    obtain ⟨_, he, hValue, hRest⟩ := hl
+    cases he
+    exact ⟨r, rfl, by simpa [h] using hValue, ih (lookup_eraseKey_congr h key) hRest⟩
+  | union a b ia ib => exact hl.imp (ia h) (ib h)
+  | _ => simp [HasType] at hl
 
 @[simp] theorem hasType_join (v : Val) (l r : Ty) :
     HasType v (join l r) ↔ HasType v l ∨ HasType v r := by
@@ -99,12 +242,23 @@ theorem lookupTy_sound {v d : Val} {t dt : Ty} (k : String)
           HasType (getValue v (.kw k) d) (lookupTy k dt r) from
         hv.elim (fun h => .inl (il h hOpen.1)) (fun h => .inr (ir h hOpen.2)))
   | hmapCons key field rest _ ih =>
-    obtain ⟨value, entries, rfl, hValue, hRest⟩ := hv
+    obtain ⟨entries, rfl, ⟨value, hLookup, hValue⟩, hRest⟩ := hv
     by_cases h : k = key
-    · simp [lookupTy, getValue, List.lookup, h, hValue]
+    · subst k
+      simp [lookupTy, getValue, hLookup, hValue]
     · have he : (k == key) = false := beq_eq_false_iff_ne.mpr h
       simp [lookupHitsOpen, he] at hOpen
-      simpa [lookupTy, getValue, List.lookup, he] using ih hRest hOpen
+      simpa [lookupTy, he, getValue_eraseKey_ne h] using ih hRest hOpen
+  | hmapOpt key field rest _ ih =>
+    obtain ⟨entries, rfl, hValue, hRest⟩ := hv
+    by_cases h : k = key
+    · subst k
+      cases hLookup : entries.lookup key with
+      | none => simp [lookupTy, getValue, hLookup, hd]
+      | some value => simp [lookupTy, getValue, hLookup, hValue value hLookup]
+    · have he : (k == key) = false := beq_eq_false_iff_ne.mpr h
+      simp [lookupHitsOpen, he] at hOpen
+      simpa [lookupTy, he, getValue_eraseKey_ne h] using ih hRest hOpen
   | _ => cases v <;> simp_all [lookupTy, getValue, HasType]
 
 theorem anyKeyTy_sound {v d : Val} {t dt : Ty} (k : String)
@@ -120,13 +274,27 @@ theorem anyKeyTy_sound {v d : Val} {t dt : Ty} (k : String)
           HasType (getValue v (.kw k) d) (anyKeyTy dt r) from
         hv.elim (fun h => .inl (il h hOpen.1)) (fun h => .inr (ir h hOpen.2)))
   | hmapCons key field rest _ ih =>
-    obtain ⟨value, entries, rfl, hValue, hRest⟩ := hv
+    obtain ⟨entries, rfl, ⟨value, hLookup, hValue⟩, hRest⟩ := hv
     simp [mayHaveOpenMap] at hOpen
     by_cases h : k = key
-    · simp [anyKeyTy, getValue, List.lookup, h, hValue]
-    · have he : (k == key) = false := beq_eq_false_iff_ne.mpr h
-      simpa [anyKeyTy, getValue, List.lookup, he] using
-        Or.inr (a := HasType (getValue (.hmap entries) (.kw k) d) field) (ih hRest hOpen)
+    · subst k
+      simp [anyKeyTy, getValue, hLookup, hValue]
+    · have hr := ih hRest hOpen
+      rw [getValue_eraseKey_ne h] at hr
+      simp [anyKeyTy, hr]
+  | hmapOpt key field rest _ ih =>
+    obtain ⟨entries, rfl, hValue, hRest⟩ := hv
+    simp [mayHaveOpenMap] at hOpen
+    have hr := ih hRest hOpen
+    by_cases h : k = key
+    · subst k
+      cases hLookup : entries.lookup key with
+      | none =>
+        rw [getValue_eraseKey_self] at hr
+        simp [anyKeyTy, getValue, hLookup, hr]
+      | some value => simp [anyKeyTy, getValue, hLookup, hValue value hLookup]
+    · rw [getValue_eraseKey_ne h] at hr
+      simp [anyKeyTy, hr]
   | _ => cases v <;> simp_all [anyKeyTy, getValue, HasType]
 
 theorem getTy_sound {v k d : Val} {t kt dt : Ty}
@@ -167,19 +335,46 @@ theorem refineLookup_sound {v : Val} {t : Ty} (key : String) {onlyNil : Bool}
           HasType v (refineLookup key onlyNil r) from
         hv.elim (fun h => .inl (il h htest)) (fun h => .inr (ir h htest)))
   | hmapCons k field rest _ ih =>
-    obtain ⟨value, entries, rfl, hValue, hRest⟩ := hv
+    obtain ⟨entries, rfl, ⟨value, hLookup, hValue⟩, hRest⟩ := hv
     by_cases eq : key = k
-    · have h := keepNil_sound hValue (by simpa [getValue, List.lookup, eq] using htest)
+    · subst k
+      have h := keepNil_sound hValue (by simpa [getValue, hLookup] using htest)
       have ne : keepNil onlyNil field ≠ .never := fun he => by simp [he, HasType] at h
-      simpa only [refineLookup, eq, beq_self_eq_true, ite_true, ne, ite_false] using
-        (show HasType (.hmap ((k, value) :: entries)) (.hmapCons k (keepNil onlyNil field) rest)
-          from ⟨value, entries, rfl, h, hRest⟩)
+      simpa only [refineLookup, beq_self_eq_true, ite_true, ne, ite_false] using
+        (show HasType (.hmap entries) (.hmapCons key (keepNil onlyNil field) rest)
+          from ⟨entries, rfl, ⟨value, hLookup, h⟩, hRest⟩)
     · have he : (key == k) = false := beq_eq_false_iff_ne.mpr eq
-      have h := ih hRest (by simpa [getValue, List.lookup, he] using htest)
+      have h := ih hRest (by rwa [getValue_eraseKey_ne eq])
       have ne : refineLookup key onlyNil rest ≠ .never := fun he => by simp [he, HasType] at h
       simpa only [refineLookup, he, Bool.false_eq_true, ite_false, ne] using
-        (show HasType (.hmap ((k, value) :: entries)) (.hmapCons k field (refineLookup key onlyNil rest))
-          from ⟨value, entries, rfl, hValue, h⟩)
+        (show HasType (.hmap entries) (.hmapCons k field (refineLookup key onlyNil rest))
+          from ⟨entries, rfl, ⟨value, hLookup, hValue⟩, h⟩)
+  | hmapOpt k field rest _ ih =>
+    obtain ⟨entries, rfl, hValue, hRest⟩ := hv
+    by_cases eq : key = k
+    · subst k
+      cases onlyNil with
+      | true =>
+        simp only [refineLookup, beq_self_eq_true, ite_true]
+        refine ⟨entries, rfl, fun value hLookup => ?_, hRest⟩
+        exact keepNil_sound (hValue value hLookup) (by simpa [getValue, hLookup] using htest)
+      | false =>
+        cases hLookup : entries.lookup key with
+        | none => simp [getValue, hLookup, Val.isNil] at htest
+        | some value =>
+          have h := keepNil_sound (hValue value hLookup)
+            (by simpa [getValue, hLookup] using htest)
+          have ne : keepNil false field ≠ .never := fun he => by simp [he, HasType] at h
+          simpa only [refineLookup, beq_self_eq_true, ite_true, Bool.false_eq_true, ite_false,
+            ne] using
+            (show HasType (.hmap entries) (.hmapCons key (keepNil false field) rest)
+              from ⟨entries, rfl, ⟨value, hLookup, h⟩, hRest⟩)
+    · have he : (key == k) = false := beq_eq_false_iff_ne.mpr eq
+      have h := ih hRest (by rwa [getValue_eraseKey_ne eq])
+      have ne : refineLookup key onlyNil rest ≠ .never := fun he => by simp [he, HasType] at h
+      simpa only [refineLookup, he, Bool.false_eq_true, ite_false, ne] using
+        (show HasType (.hmap entries) (.hmapOpt k field (refineLookup key onlyNil rest))
+          from ⟨entries, rfl, hValue, h⟩)
   | _ => cases v <;> cases onlyNil <;> simp_all [refineLookup, HasType, getValue, Val.isNil]
 
 def MatchesEnv (venv : VEnv) (tenv : TEnv) : Prop :=
@@ -429,8 +624,8 @@ theorem collectionValue_sound {op : CollectionOp} {val : Val} {input output : Ty
     cases op <;> simp [collectionTy] at h
     subst output
     exact ⟨_, rfl⟩
-  | hmapCons =>
-    obtain ⟨v, entries, rfl, _, _⟩ := hv
+  | hmapCons | hmapOpt =>
+    obtain ⟨entries, rfl, _, _⟩ := hv
     cases op <;> simp [collectionTy] at h
     subst output
     exact ⟨_, rfl⟩
@@ -511,16 +706,35 @@ private theorem assocEntries_sound {key : String} {entries : List (String × Val
     subst entries
     simp [assocTy] at ht
     subst out
-    exact ⟨v, [], rfl, hv, rfl⟩
+    exact ⟨_, rfl, ⟨v, by simp [assocEntries], hv⟩, by simp [assocEntries, eraseKey, HasType]⟩
   | hmapCons k field rest _ ih =>
-    obtain ⟨old, tail, he, hh, hr⟩ := hm
-    have he := Val.hmap.inj he
-    subst entries
-    cases hk : key == k <;> simp [assocTy, hk] at ht
-    · obtain ⟨t, ht, rfl⟩ := ht
-      exact ⟨old, _, by simp [assocEntries, hk], hh, ih hr ht⟩
-    · subst out
-      exact ⟨v, tail, by simp [assocEntries, hk], hv, hr⟩
+    obtain ⟨es, he, ⟨old, hl, hh⟩, hr⟩ := hm
+    cases he
+    by_cases hk : key = k
+    · subst k
+      simp [assocTy] at ht
+      subst out
+      exact ⟨_, rfl, ⟨v, lookup_assocEntries_self .., hv⟩,
+        by rwa [eraseKey_assocEntries_self]⟩
+    · have hb : (key == k) = false := beq_eq_false_iff_ne.mpr hk
+      simp [assocTy, hb] at ht
+      obtain ⟨t, ht, rfl⟩ := ht
+      exact ⟨_, rfl, ⟨old, by rw [lookup_assocEntries_ne (Ne.symm hk), hl], hh⟩,
+        by rw [eraseKey_assocEntries_ne (Ne.symm hk)]; exact ih hr ht⟩
+  | hmapOpt k field rest _ ih =>
+    obtain ⟨es, he, hh, hr⟩ := hm
+    cases he
+    by_cases hk : key = k
+    · subst k
+      simp [assocTy] at ht
+      subst out
+      exact ⟨_, rfl, ⟨v, lookup_assocEntries_self .., hv⟩,
+        by rwa [eraseKey_assocEntries_self]⟩
+    · have hb : (key == k) = false := beq_eq_false_iff_ne.mpr hk
+      simp [assocTy, hb] at ht
+      obtain ⟨t, ht, rfl⟩ := ht
+      exact ⟨_, rfl, by rwa [lookup_assocEntries_ne (Ne.symm hk)],
+        by rw [eraseKey_assocEntries_ne (Ne.symm hk)]; exact ih hr ht⟩
   | hmapOpen => simp [assocTy] at ht
   | _ => simp [HasType] at hm
 
@@ -539,14 +753,17 @@ theorem assocValue_sound {key : String} {map v : Val} {a b out : Ty}
     subst map
     simp [assocTy] at ht
     subst out
-    exact ⟨v, [], rfl, hv, rfl⟩
+    exact ⟨_, rfl, ⟨v, by simp [List.lookup], hv⟩, by simp [eraseKey, HasType]⟩
   | hmapNil =>
     change map = .hmap [] at hm
     subst map
     exact assocEntries_sound (a := .hmapNil) rfl hv ht
   | hmapCons k field rest =>
-    obtain ⟨old, tail, rfl, hh, hr⟩ := hm
-    exact assocEntries_sound (a := .hmapCons k field rest) ⟨old, tail, rfl, hh, hr⟩ hv ht
+    obtain ⟨entries, rfl, hh, hr⟩ := hm
+    exact assocEntries_sound (a := .hmapCons k field rest) ⟨entries, rfl, hh, hr⟩ hv ht
+  | hmapOpt k field rest =>
+    obtain ⟨entries, rfl, hh, hr⟩ := hm
+    exact assocEntries_sound (a := .hmapOpt k field rest) ⟨entries, rfl, hh, hr⟩ hv ht
   | _ => simp [assocTy] at ht
 
 private theorem numericResult_sound {op : NumericOp} {a b ty : Ty} {l r : Val}
@@ -650,14 +867,18 @@ theorem insertEntry_sound {key : String} {v rest : Val} {a b : Ty}
     cases b with
     | hmapNil => exact ⟨[], hr⟩
     | hmapCons =>
-      obtain ⟨value, entries, h, _⟩ := hr
-      exact ⟨_ :: entries, h⟩
+      obtain ⟨entries, h, _⟩ := hr
+      exact ⟨entries, h⟩
     | _ => simp [mapShape] at hs
   obtain ⟨entries, rfl⟩ := h
   simp only [insertEntry]
   split
   · trivial
-  · exact ⟨v, entries, rfl, hv, hr⟩
+  · rename_i h
+    have hn : entries.lookup key = none := Option.not_isSome_iff_eq_none.mp h
+    refine ⟨_, rfl, ⟨v, by simp [List.lookup], hv⟩, ?_⟩
+    have he : eraseKey key ((key, v) :: entries) = eraseKey key entries := by simp [eraseKey]
+    rwa [he, eraseKey_of_lookup_none hn]
 
 theorem evalCore_sound {v : Val} (hv : HasType v .int64) : Safe (incValue v) .int64 := by
   obtain ⟨n, rfl⟩ := hv
@@ -990,11 +1211,6 @@ theorem checkContractBody_sound (body : CoreExpr) {inputs : TEnv} {args : VEnv} 
     ∀ fuel, body.cost ≤ fuel → Safe (eval fuel args body) ty :=
   checkExpr_sound body hArgs hc
 
-private theorem lookup_cons_ne {k k' : String} {x : β} {l : List (String × β)} (h : k' ≠ k) :
-    ((k, x) :: l).lookup k' = l.lookup k' := by
-  have hb : (k' == k) = false := by simp [h]
-  simp [List.lookup, hb]
-
 private theorem lookup_isSome_of_mem {k : String} {x : β} :
     ∀ {l : List (String × β)}, (k, x) ∈ l → (l.lookup k).isSome
   | (k', y) :: l, h => by
@@ -1012,10 +1228,51 @@ private theorem mem_of_lookup {k : String} {x : β} :
     · rw [lookup_cons_ne hk] at h
       exact List.mem_cons_of_mem _ (mem_of_lookup h)
 
-theorem mapFields_sound {t : Ty} {fields : List (String × Ty)} {isOpen : Bool} {v : Val}
+def MapField.Admits (field : MapField) (value : Option Val) : Prop :=
+  (field.required = true → value.isSome) ∧ ∀ v, value = some v → HasType v field.ty
+
+private theorem consField_sound {key : String} {field : MapField}
+    {tail : Option (List (String × MapField) × Bool)} {fields : List (String × MapField)}
+    {isOpen : Bool} {entries : List (String × Val)}
+    (h : consField key field tail = some (fields, isOpen))
+    (hField : field.Admits (entries.lookup key))
+    (hTail : ∀ {fs o}, tail = some (fs, o) →
+      (∀ k f, (k, f) ∈ fs → f.Admits ((eraseKey key entries).lookup k)) ∧
+      (o = false → ∀ k x, (eraseKey key entries).lookup k = some x → (fs.lookup k).isSome)) :
+    (∀ k f, (k, f) ∈ fields → f.Admits (entries.lookup k)) ∧
+      (isOpen = false → ∀ k x, entries.lookup k = some x → (fields.lookup k).isSome) := by
+  cases ht : tail with
+  | none => simp [consField, ht] at h
+  | some p =>
+    obtain ⟨fs, o⟩ := p
+    obtain ⟨hmem, hclosed⟩ := hTail ht
+    cases hk : (fs.lookup key).isSome with
+    | true => simp [consField, ht, hk] at h
+    | false =>
+      simp only [consField, ht, hk, Bool.false_eq_true, ite_false, Option.some.injEq,
+        Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      constructor
+      · intro k f hm
+        rcases List.mem_cons.mp hm with he | htail
+        · cases he
+          exact hField
+        · have hne : k ≠ key := fun heq => by
+            subst heq
+            rw [lookup_isSome_of_mem htail] at hk
+            contradiction
+          rw [← lookup_eraseKey_ne hne]
+          exact hmem k f htail
+      · intro hOpen k x hx
+        by_cases hne : k = key
+        · subst hne; simp [List.lookup]
+        · rw [lookup_cons_ne hne]
+          exact hclosed hOpen k x (by rwa [lookup_eraseKey_ne hne])
+
+theorem mapFields_sound {t : Ty} {fields : List (String × MapField)} {isOpen : Bool} {v : Val}
     (h : mapFields t = some (fields, isOpen)) (hv : HasType v t) :
     ∃ entries, v = .hmap entries ∧
-      (∀ k ty, (k, ty) ∈ fields → ∃ x, entries.lookup k = some x ∧ HasType x ty) ∧
+      (∀ k field, (k, field) ∈ fields → field.Admits (entries.lookup k)) ∧
       (isOpen = false → ∀ k x, entries.lookup k = some x → (fields.lookup k).isSome) := by
   induction t generalizing fields isOpen v with
   | hmapNil =>
@@ -1028,64 +1285,63 @@ theorem mapFields_sound {t : Ty} {fields : List (String × Ty)} {isOpen : Bool} 
     obtain ⟨entries, rfl⟩ := hv
     exact ⟨entries, rfl, by simp, by simp⟩
   | hmapCons key field rest _ ir =>
-    simp only [mapFields] at h
-    cases hr : mapFields rest with
-    | none => simp [hr] at h
-    | some p =>
-      obtain ⟨fs, o⟩ := p
-      simp only [hr] at h
-      cases hk : (fs.lookup key).isSome <;> simp only [hk] at h
-      · simp only [Bool.false_eq_true, ite_false, Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨rfl, rfl⟩ := h
-        obtain ⟨value, entries, rfl, hValue, hRest⟩ := hv
-        obtain ⟨es, hes, hmem, hclosed⟩ := ir hr hRest
-        cases hes
-        refine ⟨(key, value) :: entries, rfl, ?_, ?_⟩
-        · intro k ty hm
-          rcases List.mem_cons.mp hm with he | htail
-          · cases he
-            exact ⟨value, by simp [List.lookup], hValue⟩
-          · have hne : k ≠ key := fun heq => by
-              subst heq
-              rw [lookup_isSome_of_mem htail] at hk
-              contradiction
-            rw [lookup_cons_ne hne]
-            exact hmem k ty htail
-        · intro hOpen k x hx
-          by_cases hne : k = key
-          · subst hne; simp [List.lookup]
-          · rw [lookup_cons_ne hne] at hx ⊢
-            exact hclosed hOpen k x hx
-      · simp at h
+    obtain ⟨entries, rfl, ⟨value, hl, hValue⟩, hRest⟩ := hv
+    refine ⟨entries, rfl, consField_sound h ⟨by simp [hl], ?_⟩ fun hr => ?_⟩
+    · intro x hx
+      rw [hl, Option.some.injEq] at hx
+      exact hx ▸ hValue
+    · obtain ⟨es, hes, hs⟩ := ir hr hRest
+      cases hes
+      exact hs
+  | hmapOpt key field rest _ ir =>
+    obtain ⟨entries, rfl, hValue, hRest⟩ := hv
+    refine ⟨entries, rfl, consField_sound h ⟨by simp, hValue⟩ fun hr => ?_⟩
+    obtain ⟨es, hes, hs⟩ := ir hr hRest
+    cases hes
+    exact hs
   | _ => simp [mapFields] at h
 
-private theorem fieldCoverage_none {sub : Ty → Ty → Coverage} {af : List (String × Ty)}
+/-- `fieldCoverage` rejects a field only with one of these witnesses. -/
+private def FieldMismatch (sub : Ty → Ty → Coverage) (af : List (String × MapField))
+    (aOpen : Bool) (key : String) (expected : MapField) : Prop :=
+  (∃ actual, af.lookup key = some actual ∧
+    ((sub actual.ty expected.ty = .none ∧ (actual.required || expected.required) = true) ∨
+      (sub actual.ty expected.ty = .empty ∧ expected.required = true))) ∨
+  (af.lookup key = none ∧ aOpen = false ∧ expected.required = true)
+
+private theorem fieldCoverage_step {sub : Ty → Ty → Coverage} {af : List (String × MapField)}
+    {aOpen : Bool} {acc : Coverage} {k : String} {field : MapField}
+    (h : fieldCoverage sub af aOpen acc (k, field) = .none) :
+    acc = .none ∨ FieldMismatch sub af aOpen k field := by
+  cases hacc : acc with
+  | none => exact .inl rfl
+  | _ =>
+    right
+    subst hacc
+    simp only [fieldCoverage] at h
+    cases hl : af.lookup k with
+    | none =>
+      cases aOpen <;> cases hr : field.required <;> simp [hl, hr] at h
+      exact .inr ⟨hl, rfl, hr⟩
+    | some actual =>
+      refine .inl ⟨actual, hl, ?_⟩
+      cases hs : sub actual.ty field.ty <;> cases ha : actual.required <;>
+        cases hr : field.required <;> simp_all
+
+private theorem fieldCoverage_none {sub : Ty → Ty → Coverage} {af : List (String × MapField)}
     {aOpen : Bool} :
-    ∀ (ef : List (String × Ty)) (acc : Coverage),
+    ∀ (ef : List (String × MapField)) (acc : Coverage),
       ef.foldl (fieldCoverage sub af aOpen) acc = .none →
-      acc = .none ∨ ∃ k ety, (k, ety) ∈ ef ∧
-        ((∃ aty, af.lookup k = some aty ∧ sub aty ety = .none) ∨
-          (af.lookup k = none ∧ aOpen = false))
-  | [], acc, h => .inl h
-  | (k, ety) :: ef, acc, h => by
-    rcases fieldCoverage_none ef _ h with h | ⟨k', e', hm, hw⟩
-    · cases acc
-      all_goals
-        first
-        | exact .inl rfl
-        | (simp only [fieldCoverage] at h
-           cases hl : af.lookup k with
-           | none =>
-             cases aOpen <;> simp [hl] at h
-             exact .inr ⟨k, ety, by simp, .inr ⟨hl, rfl⟩⟩
-           | some aty =>
-             simp only [hl] at h
-             cases hs : sub aty ety <;> simp [hs] at h
-             exact .inr ⟨k, ety, by simp, .inl ⟨aty, hl, hs⟩⟩)
-    · exact .inr ⟨k', e', List.mem_cons_of_mem _ hm, hw⟩
+      acc = .none ∨ ∃ k field, (k, field) ∈ ef ∧ FieldMismatch sub af aOpen k field
+  | [], _, h => .inl h
+  | (k, field) :: ef, _, h => by
+    rcases fieldCoverage_none ef _ h with h | ⟨k', f', hm, hw⟩
+    · exact (fieldCoverage_step h).imp_right fun hw => ⟨k, field, by simp, hw⟩
+    · exact .inr ⟨k', f', List.mem_cons_of_mem _ hm, hw⟩
 
 theorem mapCoverage_sound {sub : Ty → Ty → Coverage}
-    (hsub : ∀ {a e : Ty} {x : Val}, HasType x a → sub a e = .none → ¬ HasType x e)
+    (hsub : ∀ {a e : Ty} {x : Val}, HasType x a →
+      sub a e ≠ .empty ∧ (sub a e = .none → ¬ HasType x e))
     {a e : Ty} {v : Val} (ha : HasType v a) (he : HasType v e)
     (hA : mapHeaded a = true) (hE : mapHeaded e = true) :
     mapCoverage sub a e ≠ .none := by
@@ -1105,33 +1361,43 @@ theorem mapCoverage_sound {sub : Ty → Ty → Coverage}
       split
       · rename_i hreq
         exfalso
-        rcases fieldCoverage_none ef _ hreq with h | ⟨k, ety, hm, hw⟩
+        rcases fieldCoverage_none ef _ hreq with h | ⟨k, field, hm, hw⟩
         · cases h
-        · obtain ⟨x, hx, hxe⟩ := emem k ety hm
-          rcases hw with ⟨aty, hl, hs⟩ | ⟨hl, rfl⟩
-          · obtain ⟨y, hy, hya⟩ := amem k aty (mem_of_lookup hl)
-            rw [hx, Option.some.injEq] at hy
-            subst y
-            exact hsub hya hs hxe
-          · have := aclosed rfl k x hx
+        · obtain ⟨hePresent, heTy⟩ := emem k field hm
+          rcases hw with ⟨actual, hl, hw⟩ | ⟨hl, rfl, hr⟩
+          · obtain ⟨haPresent, haTy⟩ := amem k actual (mem_of_lookup hl)
+            have hx : (es.lookup k).isSome := by
+              rcases hw with ⟨_, hr⟩ | ⟨_, hr⟩
+              · rcases Bool.or_eq_true_iff.mp hr with hr | hr
+                · exact haPresent hr
+                · exact hePresent hr
+              · exact hePresent hr
+            obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hx
+            obtain ⟨hne, hn⟩ := hsub (e := field.ty) (haTy x hx)
+            rcases hw with ⟨hs, _⟩ | ⟨hs, _⟩
+            · exact hn hs (heTy x hx)
+            · exact hne hs
+          · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (hePresent hr)
+            have := aclosed rfl k x hx
             rw [hl] at this
             contradiction
       · rename_i reqCheck hreq
         split
         · exact hreq
         · split
-          · rename_i hextra
-            obtain ⟨⟨k, aty⟩, hm, hk⟩ := List.any_eq_true.mp hextra
-            obtain ⟨x, hx, _⟩ := amem k aty hm
-            have hs := eclosed (by simpa using ‹¬eOpen = true›) k x hx
+          · rename_i hOpen hextra
+            obtain ⟨⟨k, field⟩, hm, hr⟩ := List.any_eq_true.mp hextra
+            obtain ⟨hm, hk⟩ := List.mem_filter.mp hm
+            obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp ((amem k field hm).1 hr)
+            have hs := eclosed (by simpa using hOpen) k x hx
             simp only [Option.isNone_iff_eq_none] at hk
             simp [hk] at hs
           · split
             · simp
             · exact hreq
 
-private theorem fieldCoverage_ne_empty {sub : Ty → Ty → Coverage} {af : List (String × Ty)}
-    {aOpen : Bool} : ∀ (ef : List (String × Ty)) (acc : Coverage), acc ≠ .empty →
+private theorem fieldCoverage_ne_empty {sub : Ty → Ty → Coverage} {af : List (String × MapField)}
+    {aOpen : Bool} : ∀ (ef : List (String × MapField)) (acc : Coverage), acc ≠ .empty →
       ef.foldl (fieldCoverage sub af aOpen) acc ≠ .empty
   | [], _, h => h
   | (k, ety) :: ef, acc, h => by
@@ -1139,9 +1405,8 @@ private theorem fieldCoverage_ne_empty {sub : Ty → Ty → Coverage} {af : List
     simp only [fieldCoverage]
     split
     · simp
-    · split
-      · split <;> simp_all
-      · split <;> simp
+    · repeat' split
+      all_goals simp_all
 
 theorem mapCoverage_ne_empty (sub : Ty → Ty → Coverage) (a e : Ty) :
     mapCoverage sub a e ≠ .empty := by
@@ -1214,7 +1479,7 @@ theorem subtyCoverageFuel_sound (fuel : Nat) {a e : Ty} {v : Val} (hv : HasType 
       all_goals
         first
         | (refine ⟨mapCoverage_ne_empty _ _ _, fun h he => mapCoverage_sound
-            (fun hx hs => (ih hx).2 hs) hv he rfl rfl h⟩)
+            (fun hx => ih hx) hv he rfl rfl h⟩)
         | (refine ⟨mapCoverage_ne_empty _ _ _, fun _ he => ?_⟩
            clear ih
            cases v <;> simp only [HasType] at hv he <;> simp_all)

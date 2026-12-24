@@ -13,6 +13,10 @@ def checkModule (exprs : List CoreExpr) : List (Verdict × List Finding) :=
 def Span.contains (span : Span) (cursor : UInt64) : Bool :=
   span.start <= cursor && cursor < span.stop
 
+theorem Span.contains_iff (span : Span) (cursor : UInt64) :
+    span.contains cursor = true ↔ span.start ≤ cursor ∧ cursor < span.stop := by
+  simp [Span.contains]
+
 def spanWidth (f : Finding) : UInt64 := f.span.stop - f.span.start
 
 def hoverAt (findings : List Finding) (cursor : UInt64) : Option Finding :=

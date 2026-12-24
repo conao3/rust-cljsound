@@ -6,7 +6,7 @@ def Ty.consume (t : Ty) (budget : Nat) : Option Nat :=
   match budget with
   | 0 => none
   | n + 1 => match t with
-    | .hmapCons _ left right | .union left right =>
+    | .hmapCons _ left right | .hmapOpt _ left right | .union left right =>
       (left.consume n).bind right.consume
     | .vector elem | .seq elem => elem.consume n
     | _ => some n
@@ -81,6 +81,9 @@ def assocTy (key : String) (value : Ty) : Ty → Option Ty
   | .hmapCons k field rest =>
     if key == k then some (.hmapCons k value rest)
     else (assocTy key value rest).map (.hmapCons k field)
+  | .hmapOpt k field rest =>
+    if key == k then some (.hmapCons k value rest)
+    else (assocTy key value rest).map (.hmapOpt k field)
   | _ => none
 
 def mayString : Ty → Bool
@@ -110,13 +113,14 @@ def maySeq : Ty → Bool
 
 def lookupHitsOpen (key : String) : Ty → Bool
   | .hmapOpen => true
-  | .hmapCons k _ rest => if key == k then false else lookupHitsOpen key rest
+  | .hmapCons k _ rest | .hmapOpt k _ rest =>
+    if key == k then false else lookupHitsOpen key rest
   | .union l r => lookupHitsOpen key l || lookupHitsOpen key r
   | _ => false
 
 def mayHaveOpenMap : Ty → Bool
   | .hmapOpen => true
-  | .hmapCons _ _ rest => mayHaveOpenMap rest
+  | .hmapCons _ _ rest | .hmapOpt _ _ rest => mayHaveOpenMap rest
   | .union l r => mayHaveOpenMap l || mayHaveOpenMap r
   | _ => false
 
@@ -142,7 +146,7 @@ def collectionTy (op : CollectionOp) : Ty → Option Ty
     | .rest => .seq elem
     | .next => join (.seq elem) .nil
     | .count => .int64)
-  | .str | .hmapNil | .hmapOpen | .hmapCons .. =>
+  | .str | .hmapNil | .hmapOpen | .hmapCons .. | .hmapOpt .. =>
     match op with | .count => some .int64 | _ => none
   | _ => none
 
@@ -161,12 +165,13 @@ def keepFalsy : Ty → Ty
 def lookupTy (key : String) (fallback : Ty) : Ty → Ty
   | .never => .never
   | .hmapCons k v rest => if key == k then v else lookupTy key fallback rest
+  | .hmapOpt k v rest => if key == k then join v fallback else lookupTy key fallback rest
   | .union l r => join (lookupTy key fallback l) (lookupTy key fallback r)
   | _ => fallback
 
 def anyKeyTy (fallback : Ty) : Ty → Ty
   | .never => .never
-  | .hmapCons _ v rest => join v (anyKeyTy fallback rest)
+  | .hmapCons _ v rest | .hmapOpt _ v rest => join v (anyKeyTy fallback rest)
   | .union l r => join (anyKeyTy fallback l) (anyKeyTy fallback r)
   | _ => fallback
 
@@ -195,35 +200,56 @@ def refineLookup (key : String) (onlyNil : Bool) : Ty → Ty
     else
       let rest := refineLookup key onlyNil rest
       if rest = .never then .never else .hmapCons k value rest
+  | .hmapOpt k value rest =>
+    if key == k then
+      let value := keepNil onlyNil value
+      if onlyNil then .hmapOpt k value rest
+      else if value = .never then .never else .hmapCons k value rest
+    else
+      let rest := refineLookup key onlyNil rest
+      if rest = .never then .never else .hmapOpt k value rest
   | ty => if onlyNil then ty else .never
 
-def mapFields : Ty → Option (List (String × Ty) × Bool)
+structure MapField where
+  required : Bool
+  ty : Ty
+  deriving Repr, DecidableEq
+
+def consField (key : String) (field : MapField) :
+    Option (List (String × MapField) × Bool) → Option (List (String × MapField) × Bool)
+  | some (fields, isOpen) =>
+    if (fields.lookup key).isSome then none else some ((key, field) :: fields, isOpen)
+  | none => none
+
+def mapFields : Ty → Option (List (String × MapField) × Bool)
   | .hmapNil => some ([], false)
   | .hmapOpen => some ([], true)
-  | .hmapCons k v rest =>
-    match mapFields rest with
-    | some (fields, isOpen) =>
-      if (fields.lookup k).isSome then none
-      else some ((k, v) :: fields, isOpen)
-    | none => none
+  | .hmapCons k v rest => consField k ⟨true, v⟩ (mapFields rest)
+  | .hmapOpt k v rest => consField k ⟨false, v⟩ (mapFields rest)
   | _ => none
 
 def mapHeaded : Ty → Bool
-  | .hmapNil | .hmapOpen | .hmapCons .. => true
+  | .hmapNil | .hmapOpen | .hmapCons .. | .hmapOpt .. => true
   | _ => false
 
-def fieldCoverage (sub : Ty → Ty → Coverage) (actual : List (String × Ty)) (actualOpen : Bool)
-    (acc : Coverage) (field : String × Ty) : Coverage :=
+-- An optional field may be absent, so a disjoint value type is a definite
+-- mismatch only when one side requires the key.
+def fieldCoverage (sub : Ty → Ty → Coverage) (actual : List (String × MapField))
+    (actualOpen : Bool) (acc : Coverage) (field : String × MapField) : Coverage :=
   match acc with
   | .none => .none
   | _ =>
     match actual.lookup field.1 with
-    | some aty =>
-      match sub aty field.2 with
-      | .empty | .all => acc
-      | .none => .none
+    | some found =>
+      let present := found.required || !field.2.required
+      match sub found.ty field.2.ty with
+      | .empty => if present then acc else .none
+      | .all => if present then acc else .mixed
+      | .none => if found.required || field.2.required then .none else .mixed
       | .mixed => .mixed
-    | none => if actualOpen then .mixed else .none
+    | none =>
+      if actualOpen then .mixed
+      else if field.2.required then .none else acc
 
 -- `mapFields` describes only closed or open spines with distinct keys; any other
 -- pair of map types (a duplicate key or a union tail) is compared as `.mixed`.
@@ -236,9 +262,9 @@ def mapCoverage (sub : Ty → Ty → Coverage) (a e : Ty) : Coverage :=
     | _ =>
       if eOpen then reqCheck
       else
-        let extra := af.any fun (k, _) => (ef.lookup k).isNone
-        if extra then .none
-        else if aOpen then .mixed
+        let extra := af.filter fun (k, _) => (ef.lookup k).isNone
+        if extra.any fun (_, field) => field.required then .none
+        else if aOpen || extra.any fun (_, field) => field.ty != .never then .mixed
         else reqCheck
   | _, _ => if mapHeaded a && mapHeaded e then .mixed else .none
 

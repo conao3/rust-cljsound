@@ -3,14 +3,15 @@ use std::ops::Range;
 use tree_sitter::{LanguageError, Node, Parser, Tree};
 
 leanfran::lean! {
+    #[lean(imports = ["Cljsound.Api"])]
     mod span;
     r#"
-    def containsByte (start stop cursor : Nat) : Bool :=
-      (start <= cursor) && (cursor < stop)
+    def containsByte (start stop cursor : UInt64) : Bool :=
+      Cljsound.Span.contains ⟨start, stop⟩ cursor
 
-    theorem containsByte_iff (start stop cursor : Nat) :
-        containsByte start stop cursor = true ↔ start ≤ cursor ∧ cursor < stop := by
-      simp [containsByte]
+    theorem containsByte_iff (start stop cursor : UInt64) :
+        containsByte start stop cursor = true ↔ start ≤ cursor ∧ cursor < stop :=
+      Cljsound.Span.contains_iff ⟨start, stop⟩ cursor
     "#
 }
 
@@ -43,5 +44,5 @@ impl<'a> ParsedSource<'a> {
 
 /// Tests membership in a half-open UTF-8 byte range.
 pub fn contains_byte(range: Range<usize>, offset: usize) -> bool {
-    span::contains_byte(range.start.into(), range.end.into(), offset.into())
+    span::contains_byte(range.start as u64, range.end as u64, offset as u64)
 }

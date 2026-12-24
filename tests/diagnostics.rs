@@ -73,7 +73,7 @@ fn unary_numeric_identities_preserve_nil_and_check_non_numbers() {
             .unwrap()
             .contents
             .value,
-            "Nil"
+            "`Nil` (cljsound)"
         );
     }
     let doc = Document::check("(* \"text\")".into(), 1).unwrap();
@@ -105,7 +105,7 @@ fn closed_malli_input_contract_labels_hover_and_flags_absent_keys() {
     });
     assert_eq!(
         hover.unwrap().contents.value,
-        "Int64 (under the Malli input contract)"
+        "`Int64` (cljsound) (under the Malli input contract)"
     );
     for mode in [Mode::Parallel, Mode::Standalone] {
         let diagnostics = doc.diagnostics(mode);
@@ -144,7 +144,7 @@ fn let_and_defn_map_destructuring_infers_types_and_flags_errors() {
         .unwrap()
         .contents
         .value,
-        "Int64"
+        "`Int64` (cljsound)"
     );
 
     // :or default fills in absent key, but does NOT replace an explicit nil value
@@ -163,7 +163,7 @@ fn let_and_defn_map_destructuring_infers_types_and_flags_errors() {
             .unwrap()
             .contents
             .value,
-        "Int64"
+        "`Int64` (cljsound)"
     );
 
     let or_nil = Document::check(
@@ -193,7 +193,7 @@ fn let_and_defn_map_destructuring_infers_types_and_flags_errors() {
             .unwrap()
             .contents
             .value,
-        "Int64"
+        "`Int64` (cljsound)"
     );
 
     let as_and_ns = Document::check(
@@ -211,7 +211,7 @@ fn let_and_defn_map_destructuring_infers_types_and_flags_errors() {
             .unwrap()
             .contents
             .value,
-        "Int64"
+        "`Int64` (cljsound)"
     );
 
     // Seq input to map destructuring remains unchecked (sound)
@@ -261,7 +261,7 @@ fn when_let_and_control_forms_propagate_narrowing_through_destructuring() {
             .unwrap()
             .contents
             .value,
-        "Int64"
+        "`Int64` (cljsound)"
     );
 }
 
@@ -363,7 +363,7 @@ fn threading_macros_case_and_defmethod_track_types_and_catch_errors() {
         .unwrap()
         .contents
         .value,
-        "Int64"
+        "`Int64` (cljsound)"
     );
 
     let bad_thread = Document::check("(-> {:a \"s\"} :a inc)".into(), 1).unwrap();
@@ -384,7 +384,7 @@ fn threading_macros_case_and_defmethod_track_types_and_catch_errors() {
             .unwrap()
             .contents
             .value,
-        "Int64"
+        "`Int64` (cljsound)"
     );
 
     // some-> short-circuits nil cleanly and catches non-nil type error
@@ -414,7 +414,7 @@ fn threading_macros_case_and_defmethod_track_types_and_catch_errors() {
             .unwrap()
             .contents
             .value,
-        "Int64"
+        "`Int64` (cljsound)"
     );
 
     // case skips compile-time test constants and checks branch bodies
@@ -497,7 +497,7 @@ fn if_some_keeps_false_and_narrows_the_bound_value() {
             character: source.find("] x").unwrap() as u32 + 2,
         })
         .unwrap();
-    assert_eq!(hover.contents.value, "Bool");
+    assert_eq!(hover.contents.value, "`Bool` (cljsound)");
 }
 
 #[test]
@@ -513,7 +513,7 @@ fn cond_else_removes_the_implicit_nil_result() {
         .unwrap()
         .contents
         .value,
-        "Int64"
+        "`Int64` (cljsound)"
     );
     let partial = Document::check("(inc (cond false 1))".into(), 1).unwrap();
     assert_eq!(
@@ -617,7 +617,7 @@ fn lookup_on_an_uninhabited_map_does_not_widen_the_result() {
             character: 0,
         })
         .unwrap();
-    assert_eq!(hover.contents.value, "Int64");
+    assert_eq!(hover.contents.value, "`Int64` (cljsound)");
 }
 
 #[test]
@@ -629,7 +629,10 @@ fn shared_map_types_are_bounded_before_crossing_into_rust() {
             character: 0,
         })
         .unwrap();
-    assert_eq!(hover.contents.value, "Unchecked: type size limit");
+    assert_eq!(
+        hover.contents.value,
+        "Unchecked: type size limit (cljsound)"
+    );
 }
 
 #[test]
@@ -881,6 +884,19 @@ fn display_type_preserves_non_standard_map_tails_and_describe_error_aligns_with_
             }),
         }),
     };
+    let optional = |value| Ty::HmapOpt {
+        key: "b".into(),
+        value: Box::new(value),
+        rest: Box::new(open.clone()),
+    };
+    assert_eq!(
+        display_type(&optional(Ty::Str)),
+        "{:a Int64, :b String (optional), ..}"
+    );
+    assert_eq!(
+        display_type(&optional(Ty::Never)),
+        "{:a Int64, :b absent, ..}"
+    );
     assert_eq!(display_type(&closed), "{:a Int64}");
     assert_eq!(display_type(&open), "{:a Int64, ..}");
     assert_eq!(
@@ -914,4 +930,84 @@ fn display_type_preserves_non_standard_map_tails_and_describe_error_aligns_with_
         let msg = describe_error(op, &None, &None);
         assert!(msg.contains(expected_substr), "{op} -> {msg}");
     }
+}
+
+fn codes(source: &str) -> Vec<(u32, &'static str)> {
+    Document::check(source.into(), 1)
+        .unwrap()
+        .diagnostics(Mode::Parallel)
+        .iter()
+        .map(|diagnostic| (diagnostic.range.start.line, diagnostic.code))
+        .collect()
+}
+
+#[test]
+fn optional_fields_of_open_maps_check_arguments_and_lookups() {
+    let source = concat!(
+        "(defn f\n",
+        "  {:malli/schema [:=> [:cat [:map [:id :int] [:n {:optional true} :int]]] :any]}\n",
+        "  [m]\n",
+        "  (inc (:id m))\n",
+        "  (inc (:n m))\n",
+        "  (if (some? (:n m)) (inc (:n m)) 0)\n",
+        "  (inc (:n m 0))\n",
+        "  (inc (:other m)))\n",
+        "(f {:id 1})\n",
+        "(f {:id 1 :n 2 :extra \"x\"})\n",
+        "(f {:id 1 :n \"two\"})\n",
+        "(f {:n 2})\n",
+    );
+    assert_eq!(
+        codes(source),
+        [
+            (4, "possible-type-error"),
+            (10, "definite-type-error"),
+            (11, "definite-type-error"),
+        ]
+    );
+}
+
+#[test]
+fn optional_fields_are_not_limited_in_number_or_order() {
+    let source = concat!(
+        "(defn f\n",
+        "  {:malli/schema [:=> [:cat [:map {:closed true} [:a {:optional true} :int] [:b {:optional true} :int]\n",
+        "    [:c {:optional true} :int] [:d {:optional true} :int] [:e :int]]] :any]}\n",
+        "  [m]\n",
+        "  (inc (:d m 0)))\n",
+        "(f {:e 1 :d 2 :a 3})\n",
+        "(f {:e 1 :d \"two\"})\n",
+        "(f {:e 1 :z 2})\n",
+    );
+    assert_eq!(
+        codes(source),
+        [(6, "definite-type-error"), (7, "definite-type-error")]
+    );
+}
+
+#[test]
+fn optional_fields_of_an_argument_type_only_warn_when_the_key_may_be_absent() {
+    let source = concat!(
+        "(defn required {:malli/schema [:=> [:cat [:map [:n :int]]] :any]} [m] m)\n",
+        "(defn text {:malli/schema [:=> [:cat [:map [:n {:optional true} :string]]] :any]} [m] m)\n",
+        "(defn same {:malli/schema [:=> [:cat [:map [:n {:optional true} :int]]] :any]} [m] m)\n",
+        "(defn caller\n",
+        "  {:malli/schema [:=> [:cat [:map [:n {:optional true} :int]]] :any]}\n",
+        "  [m]\n",
+        "  (required m)\n",
+        "  (text m)\n",
+        "  (same m)\n",
+        "  (if (some? (:n m)) (required m) 0)\n",
+        "  (if (some? (:n m)) (text m) 0)\n",
+        "  (if (nil? (:n m)) (required m) 0))\n",
+    );
+    assert_eq!(
+        codes(source),
+        [
+            (6, "possible-type-error"),
+            (7, "possible-type-error"),
+            (10, "definite-type-error"),
+            (11, "definite-type-error"),
+        ]
+    );
 }

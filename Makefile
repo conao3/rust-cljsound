@@ -3,14 +3,18 @@ check:
 	nix fmt -- --ci
 	cargo clippy --locked --all-targets -- -D warnings
 	lake -d lean build --wfail
-	leankeel --output text source check-source --config leankeel.toml --paths lean/LeanRustGen/Embed lean/Cljsound
-	git diff --exit-code -- .leanfran lean
-	@test -z "$$(git ls-files --others --exclude-standard -- .leanfran lean)"
+	cargo metadata --locked --format-version 1 | jq -e --arg version "$$(leanfran --version | awk '{ print $$2 }')" \
+	  '[.packages[] | select(.name | startswith("leanfran")) | .version] | unique == [$$version]'
+	leanfran --lang rust sync
+	leankeel --output text source check-source --config leankeel.toml --paths .leanfran/rust/workspace/LeanRustGen/Embed lean/Cljsound
+	git diff --exit-code -- .leanfran leanfran.manifest.json lean
+	@test -z "$$(git ls-files --others --exclude-standard -- .leanfran leanfran.manifest.json lean)"
 	cargo test --locked
 	cargo test --locked --test parity -- --ignored
 
 .PHONY: audit
 audit:
+	leanfran --lang rust sync
 	lake -d audit build --wfail
 
 .PHONY: check-oracle

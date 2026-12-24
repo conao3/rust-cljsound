@@ -30,7 +30,6 @@
             version = (pkgs.lib.importTOML ./Cargo.toml).package.version;
             src = pkgs.lib.cleanSource ./.;
             cargoLock.lockFile = ./Cargo.lock;
-            env.LEANFRAN_OFFLINE = "1";
             meta = {
               mainProgram = "cljsound";
               license = pkgs.lib.licenses.asl20;
@@ -44,11 +43,13 @@
               clojure
               gitMinimal
               gnumake
+              jq
               lean4
               rust-analyzer
               rustc
               rustfmt
               inputs.leanfran.packages.${system}.leanfran
+              inputs.leanfran.packages.${system}.cargo-leanfran
               inputs.leankeel.packages.${system}.default
             ];
             LEANFRAN_CLI = "${inputs.leanfran.packages.${system}.leanfran}/bin/leanfran";

@@ -78,7 +78,10 @@ fn lifecycle_publishes_only_current_version_and_clears_on_close() {
     assert_eq!(responses[3]["params"]["diagnostics"], json!([]));
     assert_eq!(responses[4]["method"], "window/logMessage");
     assert_eq!(responses[4]["params"]["type"], 2);
-    assert_eq!(responses[5]["result"]["contents"]["value"], "Int64");
+    assert_eq!(
+        responses[5]["result"]["contents"],
+        json!({"kind": "markdown", "value": "`Int64` (cljsound)"})
+    );
     assert_eq!(
         responses[6]["params"],
         json!({"uri": uri, "diagnostics": []})
@@ -313,7 +316,10 @@ fn incremental_sync_uses_utf16_and_applies_edits_in_order() {
         revised["diagnostics"][0]["range"]["start"],
         json!({"line": 2, "character": 0})
     );
-    assert_eq!(responses[3]["result"]["contents"]["value"], "Int64");
+    assert_eq!(
+        responses[3]["result"]["contents"],
+        json!({"kind": "markdown", "value": "`Int64` (cljsound)"})
+    );
     for offset in [4, 6, 8] {
         assert_eq!(responses[offset]["method"], "window/logMessage");
         assert_eq!(responses[offset]["params"]["type"], 2);
@@ -324,7 +330,7 @@ fn incremental_sync_uses_utf16_and_applies_edits_in_order() {
     }
     assert_eq!(
         responses[10]["result"]["contents"]["value"],
-        "`inc` expects Int64, got Nil"
+        "`inc` expects `Int64`, got `Nil` (cljsound)"
     );
     assert_eq!(responses[11]["params"]["version"], 3);
     assert_eq!(responses[11]["params"]["diagnostics"], json!([]));
@@ -512,7 +518,10 @@ fn duplicate_did_open_replaces_existing_buffer_state() {
     );
     assert_eq!(responses[2]["params"]["version"], 5);
     assert_eq!(responses[2]["params"]["diagnostics"], json!([]));
-    assert_eq!(responses[3]["result"]["contents"]["value"], "Int64");
+    assert_eq!(
+        responses[3]["result"]["contents"],
+        json!({"kind": "markdown", "value": "`Int64` (cljsound)"})
+    );
 }
 
 #[test]
@@ -671,6 +680,66 @@ fn workspace_indexing_skips_oversized_files_with_warning() {
             .as_str()
             .unwrap()
             .contains("exceeds 4 MiB limit")
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn hover_uses_plaintext_for_clients_without_markdown() {
+    let uri = "file:///hover.clj";
+    for (formats, contents) in [
+        (
+            json!(["plaintext"]),
+            json!({"kind": "plaintext", "value": "inc expects Int64, got Nil (cljsound)"}),
+        ),
+        (
+            json!(["plaintext", "markdown"]),
+            json!({"kind": "markdown", "value": "`inc` expects `Int64`, got `Nil` (cljsound)"}),
+        ),
+    ] {
+        let (_, responses) = run(vec![
+            json!({"id": 1, "method": "initialize", "params": {
+                "capabilities": {"textDocument": {"hover": {"contentFormat": formats}}}
+            }}),
+            json!({"method": "textDocument/didOpen", "params": {
+                "textDocument": {"uri": uri, "version": 1, "text": "(inc nil)"}
+            }}),
+            json!({"id": 2, "method": "textDocument/hover", "params": {
+                "textDocument": {"uri": uri}, "position": {"line": 0, "character": 0}
+            }}),
+        ]);
+        assert_eq!(responses[2]["result"]["contents"], contents);
+    }
+}
+
+#[test]
+fn workspace_indexing_logs_unreadable_files_and_indexes_the_rest() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("cljsound-lsp-non-utf8-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("bad.clj"), [0xff_u8]).unwrap();
+    fs::write(
+        dir.join("good.clj"),
+        "(ns app.good)\n(defn f {:malli/schema [:=> [:cat :int] :int]} [x] x)\n",
+    )
+    .unwrap();
+
+    let (_, responses) = run(vec![
+        json!({"id": 1, "method": "initialize", "params": {
+            "rootUri": format!("file://{}", dir.display())
+        }}),
+        json!({"method": "textDocument/didOpen", "params": {"textDocument": {
+            "uri": "file:///caller.clj", "version": 1,
+            "text": "(ns app.caller (:require [app.good :as g]))\n(g/f \"x\")"
+        }}}),
+    ]);
+    assert_eq!(responses[0]["method"], "window/logMessage");
+    let message = responses[0]["params"]["message"].as_str().unwrap();
+    assert!(message.contains("bad.clj"), "{message}");
+    assert_eq!(
+        responses[2]["params"]["diagnostics"][0]["code"],
+        "definite-type-error"
     );
     let _ = fs::remove_dir_all(&dir);
 }

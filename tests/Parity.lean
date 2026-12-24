@@ -7,11 +7,15 @@ private def tag : Verdict → String
   | .accepted .nil => "accepted:Nil"
   | .definiteTypeError code (some .int64) (some .nil) => s!"definite:{code}:Nil"
   | .definiteTypeError code (some .str) (some .nil) => s!"definite:{code}:String<-Nil"
-  | .possibleTypeError code (some (.hmapCons ..)) _ _ => s!"possible-map:{code}"
+  | .accepted _ => "accepted"
+  | .definiteTypeError code (some (.hmapOpt ..)) _ => s!"definite-map:{code}"
+  | .possibleTypeError code (some (.hmapCons ..)) _ _ | .possibleTypeError code (some (.hmapOpt ..)) _ _ => s!"possible-map:{code}"
   | .possibleTypeError code (some .int64) (some (.union .int64 .str)) (some .int64) =>
     s!"possible:{code}:Int64|String"
   | .unchecked why => s!"unchecked:{why}"
   | _ => "unexpected"
+
+private def optionalN : Ty := .hmapOpt "n" .int64 .hmapOpen
 
 def main : IO Unit := do
   let exprs := [.at ⟨0, 12⟩ (.inc (.at ⟨5, 6⟩ (.int64 7))), .inc .nil,
@@ -34,10 +38,15 @@ def main : IO Unit := do
     .assumeInputs [some (.union .nil .str)]
       (.ifE (.someQ (.var 0)) (.bool false) (.at ⟨90, 99⟩ (.checkArg "f" .str (.var 0)))),
     .assumeInputs [some (.union .nil .str)]
-      (.orE (.var 0) (.at ⟨100, 109⟩ (.checkArg "f" .str (.var 0))))]
+      (.orE (.var 0) (.at ⟨100, 109⟩ (.checkArg "f" .str (.var 0)))),
+    .checkArg "h" optionalN (.entry "n" (.str "s") .emptyMap),
+    .checkArg "h" optionalN (.entry "n" (.int64 1) .emptyMap),
+    .checkArg "h" optionalN .emptyMap,
+    .assumeInputs [some optionalN]
+      (.at ⟨130, 140⟩ (.inc (.get (.var 0) (.kw "n") (.int64 0))))]
   let checked := checkModule exprs
   for (verdict, _) in checked do IO.println (tag verdict)
-  for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70, 90, 100, 110, 112, 121] do
+  for cursor in [4, 5, 6, 12, 20, 30, 52, 61, 70, 90, 100, 110, 112, 121, 130] do
     match hoverAt (checked.flatMap Prod.snd) cursor with
     | some f => IO.println s!"{f.span.start}:{f.span.stop}:{tag f.verdict}:{f.contract}:{f.clantic}"
     | none => IO.println "not-found"
