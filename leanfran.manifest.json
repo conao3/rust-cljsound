@@ -10,7 +10,7 @@
           "path": "lean"
         }
       ],
-      "inputs": "dbd4e98d5db97de2353933b410c803b0906187163d35d95e45ed605985c065bc",
+      "inputs": "259cad1f04a04c6cd6f02a8d56a3f4799a34f8b694b808df9db60be89ecf775e",
       "blocks": [
         {
           "name": "cljsound::checker::generated",

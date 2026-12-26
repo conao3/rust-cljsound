@@ -654,3 +654,51 @@ fn action_installs_the_release_of_this_version_by_default() {
     let default = format!("\n    default: v{}\n", env!("CARGO_PKG_VERSION"));
     assert!(action.contains(&default), "expected {default:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn check_ends_quietly_when_the_reader_stops_early() {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let root = temp_dir("closed-stdout");
+    let source = "(let [s nil] (inc s))\n".repeat(3000);
+    fs::write(root.join("many.clj"), source).unwrap();
+    for format in ["text", "json", "sarif"] {
+        let mut child = Command::new(cljsound_bin())
+            .current_dir(&root)
+            .args(["check", "many.clj", "--output", format])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        stdout.read_exact(&mut [0; 1]).unwrap();
+        drop(stdout);
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{format}");
+        assert!(output.stderr.is_empty(), "{format}: {output:?}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn check_reports_other_write_errors() {
+    let root = temp_dir("full-stdout");
+    fs::write(root.join("bad.clj"), "(let [s nil] (inc s))\n").unwrap();
+    for format in ["text", "json", "sarif"] {
+        let full = fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap();
+        let output = Command::new(cljsound_bin())
+            .current_dir(&root)
+            .args(["check", "bad.clj", "--output", format])
+            .stdout(full)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{format}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.starts_with("cljsound: "), "{format}: {stderr}");
+    }
+}

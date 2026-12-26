@@ -743,3 +743,70 @@ fn workspace_indexing_logs_unreadable_files_and_indexes_the_rest() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_refused_change_suppresses_incremental_results_until_a_full_text() {
+    let uri = "file:///sample.clj";
+    let change = |version, edits: Vec<Value>| {
+        json!({"method": "textDocument/didChange", "params": {
+            "textDocument": {"uri": uri, "version": version},
+            "contentChanges": edits,
+        }})
+    };
+    let open = |uri, version, text| {
+        json!({"method": "textDocument/didOpen", "params": {"textDocument": {
+            "uri": uri, "version": version, "text": text
+        }}})
+    };
+    let good = "(let [s 1] (inc s))";
+    let bad = "(let [s nil] (inc s))";
+    let to_nil = || edit((0, 8), (0, 9), "nil");
+    let (exited, responses) = run(vec![
+        json!({"id": 1, "method": "initialize", "params": {}}),
+        open(uri, 1, good),
+        change(2, vec![edit((0, 9), (0, 8), "2")]),
+        // Edits on top of the missed version publish nothing.
+        change(3, vec![to_nil()]),
+        change(4, vec![]),
+        // Another file's contracts do not revive the stale text.
+        open(
+            "file:///other.clj",
+            1,
+            "(ns other) (defn f {:malli/schema [:=> [:cat :int] :int]} [x] x)",
+        ),
+        // Edits before a full text are irrelevant; those after it apply.
+        change(
+            5,
+            vec![edit((9, 0), (9, 0), "x"), json!({"text": good}), to_nil()],
+        ),
+        change(6, vec![edit((0, 8), (0, 11), "1")]),
+        change(7, vec![edit((9, 0), (9, 0), "x")]),
+        open(uri, 8, bad),
+        change(9, vec![edit((0, 8), (0, 11), "1")]),
+        json!({"id": 2, "method": "shutdown"}),
+        json!({"method": "exit"}),
+    ]);
+    assert!(exited);
+    let published: Vec<_> = responses
+        .iter()
+        .filter(|r| r["method"] == "textDocument/publishDiagnostics" && r["params"]["uri"] == uri)
+        .map(|r| {
+            (
+                r["params"]["version"].as_i64(),
+                r["params"]["diagnostics"].as_array().unwrap().len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        published,
+        [
+            (Some(1), 0),
+            (None, 0),
+            (Some(5), 1),
+            (Some(6), 0),
+            (None, 0),
+            (Some(8), 1),
+            (Some(9), 0),
+        ]
+    );
+}

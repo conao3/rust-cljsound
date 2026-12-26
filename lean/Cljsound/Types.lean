@@ -12,10 +12,19 @@ def Ty.consume (t : Ty) (budget : Nat) : Option Nat :=
     | _ => some n
 termination_by structural t
 
+-- Equality walks shared types as trees, which is exponential in their depth.
+-- Types over this budget stay an uncompared union. It is larger than the budget
+-- of `limitVerdict`, so no type small enough to report is affected.
+def joinBudget : Nat := 8192
+
 def join (left right : Ty) : Ty :=
   if left = .never then right
-  else if right = .never ∨ left = right then left
+  else if right = .never then left
+  else if (left.consume joinBudget).isSome ∧ left = right then left
   else .union left right
+
+theorem join_self {t : Ty} (h : (t.consume joinBudget).isSome) : join t t = t := by
+  simp [join, h]
 
 inductive Coverage where
   | empty

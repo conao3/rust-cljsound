@@ -1,4 +1,8 @@
-use std::{io, path::PathBuf, process::ExitCode};
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use cljsound::{check, content_mapper, document::Mode, lsp};
@@ -60,17 +64,11 @@ const TROUBLE: u8 = 2;
 fn check(args: &CheckArgs) -> io::Result<ExitCode> {
     let report = check::check_paths(&args.paths, args.mode)?;
     let diagnostics = &report.diagnostics;
-    match args.output {
-        Output::Text => {
-            for item in diagnostics {
-                println!("{}", check::format_text_line(&item.path, &item.diagnostic));
-            }
-        }
-        Output::Json => println!("{}", serde_json::to_string_pretty(diagnostics)?),
-        Output::Sarif => println!(
-            "{}",
-            serde_json::to_string_pretty(&check::to_sarif(diagnostics))?
-        ),
+    match write_report(diagnostics, args.output) {
+        // The reader stopped early, as `head` does. The exit status still
+        // describes the checked files.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+        written => written?,
     }
     for error in &report.unreadable {
         eprintln!("cljsound: {error}");
@@ -86,6 +84,28 @@ fn check(args: &CheckArgs) -> io::Result<ExitCode> {
         .iter()
         .any(|item| args.deny_warnings || item.diagnostic.severity == 1);
     Ok(success(!failed))
+}
+
+fn write_report(diagnostics: &[check::FileDiagnostic], output: Output) -> io::Result<()> {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    match output {
+        Output::Text => {
+            for item in diagnostics {
+                writeln!(
+                    out,
+                    "{}",
+                    check::format_text_line(&item.path, &item.diagnostic)
+                )?;
+            }
+        }
+        Output::Json => writeln!(out, "{}", serde_json::to_string_pretty(diagnostics)?)?,
+        Output::Sarif => writeln!(
+            out,
+            "{}",
+            serde_json::to_string_pretty(&check::to_sarif(diagnostics))?
+        )?,
+    }
+    out.flush()
 }
 
 fn success(ok: bool) -> ExitCode {

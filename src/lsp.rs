@@ -75,6 +75,8 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
     let mut state = State::Starting;
     let mut plaintext_hover = false;
     let mut documents = HashMap::<String, Document>::new();
+    // The version of the refused change that each out-of-sync buffer is missing.
+    let mut refused = HashMap::<String, i32>::new();
     let mut file_contracts = HashMap::<String, FileContracts>::new();
     let mut workspace = WorkspaceContracts::new();
     while let Some(frame) = framing::read(&mut input)? {
@@ -201,6 +203,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                         ) {
                             Ok(checked) => {
                                 publish(&mut output, &uri, Some(&checked), mode)?;
+                                refused.remove(&uri);
                                 documents.insert(uri.clone(), checked);
                             }
                             Err(err) => {
@@ -213,13 +216,21 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                             }
                         }
                         if changed {
-                            republish_others(&mut documents, &uri, &workspace, &mut output, mode)?;
+                            republish_others(
+                                &mut documents,
+                                &refused,
+                                &uri,
+                                &workspace,
+                                &mut output,
+                                mode,
+                            )?;
                         }
                     }
                 }
                 "textDocument/didChange" => {
                     if let Ok(event) = serde_json::from_value::<DidChange>(params()) {
                         let VersionedDocument { uri, version } = event.text_document;
+                        let mut changes = event.content_changes;
                         if let Some(doc) = documents.get_mut(&uri) {
                             if version <= doc.version {
                                 log_message(
@@ -230,9 +241,12 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                                         doc.version
                                     ),
                                 )?;
-                            } else if let Some(text) =
-                                apply_changes(doc.text(), event.content_changes)
+                            } else if refused.get(&uri).is_some_and(|missed| version > *missed)
+                                && !keep_from_full_text(&mut changes)
                             {
+                                // The base text of these edits is unknown. Diagnostics stay
+                                // cleared until the client sends the full text.
+                            } else if let Some(text) = apply_changes(doc.text(), changes) {
                                 let changed =
                                     update_uri_contracts(&uri, &text, &mut file_contracts);
                                 if changed {
@@ -242,6 +256,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                                 match Document::check_with_contracts(text, version, &workspace) {
                                     Ok(checked) => {
                                         *doc = checked;
+                                        refused.remove(&uri);
                                         publish(&mut output, &uri, Some(doc), mode)?;
                                     }
                                     Err(err) => {
@@ -256,6 +271,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                                 if changed {
                                     republish_others(
                                         &mut documents,
+                                        &refused,
                                         &uri,
                                         &workspace,
                                         &mut output,
@@ -270,6 +286,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                                         "cljsound: rejected invalid didChange range for {uri} at version {version}; clearing stale diagnostics"
                                     ),
                                 )?;
+                                refused.entry(uri.clone()).or_insert(version);
                                 publish(&mut output, &uri, None, mode)?;
                             }
                         }
@@ -284,6 +301,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                     {
                         let uri = event.text_document.uri;
                         if documents.remove(&uri).is_some() {
+                            refused.remove(&uri);
                             publish(&mut output, &uri, None, mode)?;
                             let changed = refresh_closed_uri_contracts(&uri, &mut file_contracts);
                             if changed {
@@ -291,6 +309,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
                                     WorkspaceContracts::from_entries(file_contracts.values());
                                 republish_others(
                                     &mut documents,
+                                    &refused,
                                     &uri,
                                     &workspace,
                                     &mut output,
@@ -305,6 +324,15 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write, mut mode: Mode) ->
         }
     }
     Ok(state == State::Shutdown)
+}
+
+/// Drops the edits before the last full-text change, or reports that there is none.
+fn keep_from_full_text(changes: &mut Vec<ContentChange>) -> bool {
+    let Some(index) = changes.iter().rposition(|change| change.range.is_none()) else {
+        return false;
+    };
+    changes.drain(..index);
+    true
 }
 
 fn apply_changes(source: &str, changes: Vec<ContentChange>) -> Option<String> {
@@ -383,6 +411,7 @@ fn refresh_closed_uri_contracts(
 
 fn republish_others(
     documents: &mut HashMap<String, Document>,
+    refused: &HashMap<String, i32>,
     skip_uri: &str,
     workspace: &WorkspaceContracts,
     output: &mut impl Write,
@@ -390,7 +419,7 @@ fn republish_others(
 ) -> io::Result<()> {
     let mut uris: Vec<String> = documents
         .keys()
-        .filter(|uri| uri.as_str() != skip_uri)
+        .filter(|uri| uri.as_str() != skip_uri && !refused.contains_key(*uri))
         .cloned()
         .collect();
     uris.sort();

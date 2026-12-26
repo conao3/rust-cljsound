@@ -1011,3 +1011,24 @@ fn optional_fields_of_an_argument_type_only_warn_when_the_key_may_be_absent() {
         ]
     );
 }
+
+#[test]
+fn deeply_shared_types_are_checked_quickly() {
+    use std::fmt::Write;
+
+    let mut bindings = "a0 {:x 1}".to_owned();
+    for i in 1..=40 {
+        write!(bindings, " a{i} {{:l a{0} :r a{0}}}", i - 1).unwrap();
+    }
+    for body in ["(if (some? 1) a40 a40)", "[a40 a40]"] {
+        let source = format!("(let [{bindings}] {body} (inc nil))");
+        let doc = Document::check(source, 1).unwrap();
+        assert_eq!(doc.diagnostics(Mode::Standalone).len(), 1, "{body}");
+    }
+    let source = format!("(let [{bindings} b (if (some? 1) a40 a40)] (inc b))");
+    let doc = Document::check(source, 1).unwrap();
+    assert_eq!(
+        doc.diagnostics(Mode::Parallel)[0].code,
+        "definite-type-error"
+    );
+}

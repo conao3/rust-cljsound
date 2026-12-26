@@ -171,8 +171,11 @@ theorem hasType_hmap_congr {l r : List (String × Val)} {t : Ty}
     simp [h, HasType]
   · split
     · rename_i h
-      rcases h with h | h <;> simp [h, HasType]
-    · rfl
+      simp [h, HasType]
+    · split
+      · rename_i h
+        simp [h.2]
+      · rfl
 
 theorem coverage_empty {t : Ty} (h : intCoverage t = .empty) (v : Val) :
     ¬ HasType v t := by

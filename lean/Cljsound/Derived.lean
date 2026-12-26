@@ -32,7 +32,8 @@ theorem mapvBody_sound (env : VEnv) (f : CoreExpr → CoreExpr) (slots : List Co
     intro v hv _
     apply safe_bind (ih fun y hy => hf y (by simp [hy]))
     intro vs hvs _
-    simpa [join] using consVector_sound hv hvs
+    obtain ⟨items, rfl, hitems⟩ := hvs
+    exact ⟨v :: items, rfl, fun y hy => (List.mem_cons.mp hy).elim (· ▸ hv) (hitems y)⟩
 
 def reduceConjBody (init : CoreExpr) (slots : List CoreExpr) : CoreExpr :=
   slots.foldl CoreExpr.conj init
