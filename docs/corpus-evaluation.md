@@ -297,8 +297,7 @@ Measured with the release binary (`cljsound check <dir> --mode <mode> --output j
 
 ## Current corpus evaluation
 
-Measured at cljsound [`0ef911e`](https://github.com/conao3/rust-cljsound/commit/0ef911e)
-against the pinned `clojure-lsp` (`8633c3d8`), `clojure/clojure` (`979233bb`),
+Measured against the pinned `clojure-lsp` (`8633c3d8`), `clojure/clojure` (`979233bb`),
 and `leanfran` (`e10704ff`) sources, with the reproduction steps above.
 
 All 124 unmodified files across `clojure-lsp` (68 files), `clojure/clojure`
@@ -314,38 +313,75 @@ unmutated variants produce no diagnostics.
 
 ### Call reach
 
-Each cell shows syntactic candidates / resolved calls / inferred result types on
-the unedited corpus **without** Malli contracts. `cljsound` resolves
-**583 / 1,627** (35.8%) candidates in `clojure-lsp` and **159 / 416** (38.2%) in
-`leanfran`, and infers one call result type (`conj` in `leanfran`). The corpora
-have **137** (`clojure-lsp`) and **19** (`leanfran`) exact typed expression
-hovers outside this call set.
+Each cell shows syntactic candidates / resolved calls / inferred result types
+without Malli contracts. The resolver reaches **1,686 / 3,215** calls (52.4%),
+including **1,166 / 2,348** (49.7%) in `clojure-lsp` and **520 / 867** (60.0%)
+in `leanfran`. For `get`, `inc`, `some?`, keyword lookup, `first`, `rest`, `next`,
+`count`, `assoc`, `conj`, `+`, `-`, `*`, `<`, `<=`, `>`, `>=`, and `==`, the counts are **903 / 1,627** and **239 / 416**.
+
+A resolved call has a modeled operation at its source span. Its input types can
+still be unknown. The two inferred call results are `conj` and `identity` in
+`leanfran`. Other expressions have 303 exact typed hovers in `clojure-lsp` and
+32 in `leanfran`. Inspecting arguments of an unsupported call can resolve
+nested operations without crediting the outer call. For example, the corpus
+uses of `mapv` and `reduce` fall outside the supported literal-vector patterns.
 
 | Call | clojure-lsp | leanfran |
 | --- | ---: | ---: |
-| `get` | 76 / 32 / 0 | 11 / 3 / 0 |
-| `inc` | 46 / 21 / 0 | 10 / 8 / 0 |
-| `some?` | 4 / 3 / 0 | 4 / 3 / 0 |
-| Keyword lookup | 972 / 230 / 0 | 96 / 20 / 0 |
-| `first` | 74 / 43 / 0 | 94 / 26 / 0 |
-| `rest` | 12 / 6 / 0 | 13 / 4 / 0 |
-| `next` | 3 / 3 / 0 | 5 / 5 / 0 |
-| `count` | 91 / 39 / 0 | 73 / 25 / 0 |
-| `assoc` | 141 / 63 / 0 | 16 / 10 / 0 |
-| `conj` | 86 / 62 / 0 | 21 / 15 / 1 |
-| `+` | 31 / 19 / 0 | 14 / 4 / 0 |
-| `-` | 24 / 17 / 0 | 11 / 4 / 0 |
-| `*` | 9 / 3 / 0 | 6 / 2 / 0 |
-| `<` | 14 / 8 / 0 | 24 / 20 / 0 |
-| `<=` | 13 / 10 / 0 | 7 / 4 / 0 |
-| `>` | 23 / 17 / 0 | 1 / 1 / 0 |
-| `>=` | 8 / 7 / 0 | 6 / 4 / 0 |
+| `*` | 9 / 5 / 0 | 6 / 2 / 0 |
+| `+` | 31 / 21 / 0 | 14 / 4 / 0 |
+| `-` | 24 / 18 / 0 | 11 / 5 / 0 |
+| `<` | 14 / 13 / 0 | 24 / 20 / 0 |
+| `<=` | 13 / 13 / 0 | 7 / 4 / 0 |
 | `==` | 0 / 0 / 0 | 4 / 1 / 0 |
-| **Total** | **1,627 / 583 / 0** | **416 / 159 / 1** |
+| `>` | 23 / 21 / 0 | 1 / 1 / 0 |
+| `>=` | 8 / 8 / 0 | 6 / 5 / 0 |
+| `assoc` | 141 / 90 / 0 | 16 / 11 / 0 |
+| `boolean` | 18 / 17 / 0 | 1 / 0 / 0 |
+| `boolean?` | 2 / 2 / 0 | 5 / 4 / 0 |
+| `coll?` | 18 / 13 / 0 | 0 / 0 / 0 |
+| `conj` | 86 / 66 / 0 | 21 / 15 / 1 |
+| `contains?` | 91 / 8 / 0 | 19 / 2 / 0 |
+| `count` | 91 / 72 / 0 | 73 / 50 / 0 |
+| `dec` | 75 / 41 / 0 | 14 / 9 / 0 |
+| `empty?` | 14 / 12 / 0 | 14 / 13 / 0 |
+| `first` | 74 / 44 / 0 | 94 / 45 / 0 |
+| `fnext` | 2 / 2 / 0 | 0 / 0 / 0 |
+| `get` | 76 / 47 / 0 | 11 / 4 / 0 |
+| `hash-map` | 1 / 1 / 0 | 0 / 0 / 0 |
+| `identity` | 0 / 0 / 0 | 1 / 1 / 1 |
+| `inc` | 46 / 27 / 0 | 10 / 8 / 0 |
+| `int?` | 0 / 0 / 0 | 1 / 1 / 0 |
+| `integer?` | 0 / 0 / 0 | 6 / 6 / 0 |
+| `into` | 139 / 1 / 0 | 22 / 0 / 0 |
+| Keyword lookup | 972 / 443 / 0 | 96 / 48 / 0 |
+| `keyword?` | 11 / 11 / 0 | 17 / 15 / 0 |
+| `last` | 27 / 16 / 0 | 3 / 2 / 0 |
+| `list` | 1 / 0 / 0 | 94 / 81 / 0 |
+| `map?` | 14 / 12 / 0 | 8 / 6 / 0 |
+| `mapv` | 78 / 0 / 0 | 26 / 0 / 0 |
+| `neg?` | 2 / 1 / 0 | 12 / 7 / 0 |
+| `next` | 3 / 3 / 0 | 5 / 5 / 0 |
+| `nnext` | 1 / 1 / 0 | 2 / 2 / 0 |
+| `number?` | 4 / 3 / 0 | 3 / 2 / 0 |
+| `pos?` | 2 / 2 / 0 | 6 / 4 / 0 |
+| `reduce` | 73 / 0 / 0 | 11 / 0 / 0 |
+| `rest` | 12 / 8 / 0 | 13 / 8 / 0 |
+| `second` | 7 / 5 / 0 | 43 / 11 / 0 |
+| `seq` | 90 / 72 / 0 | 30 / 27 / 0 |
+| `seq?` | 4 / 4 / 0 | 29 / 27 / 0 |
+| `some?` | 4 / 4 / 0 | 4 / 3 / 0 |
+| `string?` | 13 / 10 / 0 | 12 / 8 / 0 |
+| `true?` | 0 / 0 / 0 | 1 / 1 / 0 |
+| `vec` | 18 / 16 / 0 | 26 / 13 / 0 |
+| `vector` | 2 / 2 / 0 | 0 / 0 / 0 |
+| `vector?` | 7 / 5 / 0 | 20 / 17 / 0 |
+| `zero?` | 7 / 6 / 0 | 25 / 22 / 0 |
+| **Total** | **2,348 / 1,166 / 0** | **867 / 520 / 2** |
 
 ### Project-wide CLI timings
 
-Measured with the release binary (`cljsound check <dir> --mode <mode> --output json`,
+Measured at `0ef911e` with the release binary (`cljsound check <dir> --mode <mode> --output json`,
 1 warm-up + median of 5 runs on Linux x86-64):
 
 | Repository | Scope | Files | Diagnostics (parallel / standalone) | Median (parallel) | Median (standalone) |

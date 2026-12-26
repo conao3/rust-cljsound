@@ -131,6 +131,15 @@ def mayLookupOpenMap (map key : Ty) : Bool :=
   | .union l r => mayLookupOpenMap map l || mayLookupOpenMap map r
   | _ => mayHaveOpenMap map
 
+def itemsTy (op : CollectionOp) (elem : Ty) : Ty :=
+  match op with
+  | .first | .last => join elem .nil
+  | .vec => .vector elem
+  | .test _ | .containsKey _ => .bool
+  | .rest => .seq elem
+  | .next | .seq => join (.seq elem) .nil
+  | .count => .int64
+
 def collectionTy (op : CollectionOp) : Ty → Option Ty
   | .never => some .never
   | .union l r => do
@@ -138,17 +147,24 @@ def collectionTy (op : CollectionOp) : Ty → Option Ty
     let b ← collectionTy op r
     return join a b
   | .nil => some (match op with
-    | .first | .next => .nil
+    | .first | .next | .last | .seq => .nil
+    | .test _ | .containsKey _ => .bool
+    | .vec => .vector .never
     | .rest => .seq .never
     | .count => .int64)
-  | .vector elem | .seq elem => some (match op with
-    | .first => join elem .nil
-    | .rest => .seq elem
-    | .next => join (.seq elem) .nil
-    | .count => .int64)
-  | .str | .hmapNil | .hmapOpen | .hmapCons .. | .hmapOpt .. =>
-    match op with | .count => some .int64 | _ => none
-  | _ => none
+  | .vector elem => some (itemsTy op elem)
+  | .seq elem =>
+    match op with
+    | .containsKey _ => none
+    | _ => some (itemsTy op elem)
+  | .hmapNil | .hmapOpen | .hmapCons .. | .hmapOpt .. =>
+    match op with
+    | .count => some .int64
+    | .test _ | .containsKey _ => some .bool
+    | _ => none
+  | .str =>
+    match op with | .count => some .int64 | .test _ => some .bool | _ => none
+  | _ => match op with | .test _ => some .bool | _ => none
 
 def keepNil (onlyNil : Bool) : Ty → Ty
   | .never => .never

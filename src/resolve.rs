@@ -4,7 +4,7 @@ use tree_sitter::Node;
 
 use crate::checker::generated::{
     CljsoundCollectionOp as CollectionOp, CljsoundCoreExpr as Expr, CljsoundNumericOp as NumericOp,
-    CljsoundSpan as Span, CljsoundTy as Ty, context_arg,
+    CljsoundPredicate as Predicate, CljsoundSpan as Span, CljsoundTy as Ty, context_arg,
 };
 use crate::parse::{ParsedSource, clojure_parser};
 
@@ -13,7 +13,98 @@ mod clantic;
 const MAX_DEPTH: usize = 48;
 const MAX_SEQUENCE: usize = 48;
 const MAX_DESTRUCTURED_BINDINGS: usize = 128;
+const UNARY: &[&str] = &[
+    "inc",
+    "first",
+    "rest",
+    "next",
+    "count",
+    "not",
+    "some?",
+    "nil?",
+    "dec",
+    "zero?",
+    "pos?",
+    "neg?",
+    "identity",
+    "second",
+    "ffirst",
+    "nfirst",
+    "fnext",
+    "nnext",
+    "last",
+    "seq",
+    "vec",
+    "empty?",
+    "boolean?",
+    "integer?",
+    "int?",
+    "number?",
+    "string?",
+    "keyword?",
+    "vector?",
+    "map?",
+    "seq?",
+    "coll?",
+    "sequential?",
+    "true?",
+    "false?",
+    "boolean",
+];
+// These functions evaluate arguments eagerly. Their result remains opaque.
+const EAGER: &[&str] = &[
+    "map",
+    "filter",
+    "remove",
+    "keep",
+    "concat",
+    "=",
+    "not=",
+    "identical?",
+    "str",
+    "some",
+    "every?",
+    "apply",
+    "partial",
+    "comp",
+    "complement",
+    "constantly",
+    "swap!",
+    "update",
+    "update-in",
+    "assoc-in",
+    "get-in",
+    "dissoc",
+    "merge",
+    "keys",
+    "vals",
+    "select-keys",
+    "set",
+    "hash-set",
+    "disj",
+    "sort",
+    "sort-by",
+    "group-by",
+    "mapcat",
+    "keep-indexed",
+    "map-indexed",
+    "distinct",
+    "take",
+    "drop",
+    "reverse",
+    "min",
+    "max",
+    "nth",
+];
 const CORE: &[&str] = &[
+    "vector",
+    "list",
+    "hash-map",
+    "contains?",
+    "mapv",
+    "reduce",
+    "into",
+    "fn",
     "let",
     "when",
     "when-not",
@@ -34,17 +125,9 @@ const CORE: &[&str] = &[
     "cond->",
     "cond->>",
     "defmethod",
-    "inc",
     "get",
-    "some?",
-    "nil?",
-    "not",
     "defn",
     "defn-",
-    "first",
-    "rest",
-    "next",
-    "count",
     "assoc",
     "conj",
     "+",
@@ -635,6 +718,8 @@ impl<'a, 'w> Resolver<'a, 'w> {
                                         }
                                         ":only" => self.excluded.extend(
                                             CORE.iter()
+                                                .chain(UNARY)
+                                                .chain(EAGER)
                                                 .copied()
                                                 .filter(|name| !names.contains(name)),
                                         ),
@@ -971,6 +1056,19 @@ impl<'a, 'w> Resolver<'a, 'w> {
             })
     }
 
+    fn core_symbol(&self, node: Node<'_>, env: &[&str]) -> Option<&'a str> {
+        let name = self.symbol(node)?;
+        if let Some(core) = name.strip_prefix("clojure.core/") {
+            return Some(core);
+        }
+        (!self.all_excluded && !self.excluded.contains(name) && !env.contains(&name))
+            .then_some(name)
+    }
+
+    fn callback(&self, node: Node<'_>, env: &[&str]) -> Option<&'a str> {
+        self.core_symbol(node, env).filter(|op| UNARY.contains(op))
+    }
+
     fn list(&self, n: Node<'_>, env: &mut Vec<&'a str>, depth: usize) -> Expr {
         let nodes = forms(n);
         if has_conditional_child(&nodes) {
@@ -1024,39 +1122,80 @@ impl<'a, 'w> Resolver<'a, 'w> {
                     no: Box::new(lowered.next().unwrap_or(Expr::Nil)),
                 }
             }
-            ("inc", _, 1) => {
-                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::Inc {
-                    arg: Box::new(exprs[0].clone()),
-                })
+            (_, _, 1) if UNARY.contains(&op) => {
+                self.with_contract_args(span(n), args, env, depth, |xs| unary(op, xs[0].clone()))
             }
-            ("some?", _, 1) => {
-                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::SomeQ {
-                    arg: Box::new(exprs[0].clone()),
-                })
-            }
-            ("nil?", _, 1) => {
-                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::NotE {
-                    arg: Box::new(Expr::SomeQ {
-                        arg: Box::new(exprs[0].clone()),
-                    }),
-                })
-            }
-            ("not", _, 1) => {
-                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::NotE {
-                    arg: Box::new(exprs[0].clone()),
-                })
-            }
-            ("first" | "rest" | "next" | "count", _, 1) => {
-                let col_op = match op {
-                    "first" => CollectionOp::First,
-                    "rest" => CollectionOp::Rest,
-                    "next" => CollectionOp::Next,
-                    _ => CollectionOp::Count,
+            (_, _, n) if UNARY.contains(&op) => arity(op, n),
+            ("contains?", _, 2) if self.keyword(args[1]).is_some() => {
+                let key = self.keyword(args[1]).unwrap().into();
+                let coll = if args[0].kind() == "set_lit" {
+                    // A literal keyword set has the same membership as its key map.
+                    let keys = forms(args[0]);
+                    if keys.len() > MAX_SEQUENCE {
+                        return unchecked("set-size-limit");
+                    }
+                    let mut map = Expr::EmptyMap;
+                    for k in keys.into_iter().rev() {
+                        let Some(name) = self.keyword(k) else {
+                            return unchecked("non-keyword-set");
+                        };
+                        map = Expr::Entry {
+                            key: name.into(),
+                            value: Box::new(Expr::Nil),
+                            rest: Box::new(map),
+                        };
+                    }
+                    map
+                } else {
+                    self.lower(args[0], env, depth)
                 };
-                self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::Collection {
-                    op: col_op,
-                    arg: Box::new(exprs[0].clone()),
+                collection(CollectionOp::ContainsKey { key }, coll)
+            }
+            ("contains?", _, n) if n != 2 => arity(op, n),
+            ("vector" | "list" | "hash-map", _, len) if len <= MAX_SEQUENCE => {
+                self.with_contract_args(span(n), args, env, depth, |xs| constructor(op, xs))
+            }
+            ("mapv", _, 2)
+                if args[1].kind() == "vec_lit" && self.callback(args[0], env).is_some() =>
+            {
+                let f = self.callback(args[0], env).unwrap();
+                let items = forms(args[1]);
+                if has_conditional_child(&items) {
+                    return unchecked("reader-conditional");
+                }
+                self.eager(&items, env, depth, |vars| {
+                    vars.rev()
+                        .fold(Expr::EmptyVector, |rest, v| Expr::VectorCons {
+                            value: Box::new(Expr::At {
+                                span: span(args[0]),
+                                expr: Box::new(unary(f, v)),
+                            }),
+                            rest: Box::new(rest),
+                        })
                 })
+            }
+            ("into", _, 2) if args[0].kind() == "vec_lit" && forms(args[0]).is_empty() => {
+                collection(CollectionOp::Vec, self.lower(args[1], env, depth))
+            }
+            ("reduce", _, 3)
+                if args[2].kind() == "vec_lit"
+                    && self.core_symbol(args[0], env) == Some("conj") =>
+            {
+                let mut values = vec![args[1]];
+                values.extend(forms(args[2]));
+                if has_conditional_child(&values) {
+                    return unchecked("reader-conditional");
+                }
+                self.eager(&values, env, depth, |mut vars| {
+                    let first = vars.next().unwrap();
+                    vars.fold(first, conj)
+                })
+            }
+            (_, _, _) if inspect_arguments(op) => {
+                if args.len() > MAX_SEQUENCE {
+                    return unchecked("argument-limit");
+                }
+                opaque_call(args.iter().map(|&arg| self.lower(arg, env, depth)))
             }
             ("get", _, 2 | 3) => {
                 self.with_contract_args(span(n), arg_nodes, env, depth, |exprs| Expr::Get {
@@ -1065,11 +1204,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
                     fallback: Box::new(exprs.get(2).cloned().unwrap_or(Expr::Nil)),
                 })
             }
-            (
-                "inc" | "some?" | "nil?" | "not" | "get" | "first" | "rest" | "next" | "count",
-                _,
-                n,
-            ) => arity(op, n),
+            ("get", _, n) => arity(op, n),
             ("+" | "-" | "*" | "<" | "<=" | ">" | ">=" | "==", _, _) => {
                 self.numeric(op, span(n), span(head), arg_nodes, env, depth)
             }
@@ -1101,6 +1236,19 @@ impl<'a, 'w> Resolver<'a, 'w> {
             ("cond->", _, _) => self.cond_thread(arg_nodes, ThreadPos::First, env, depth),
             ("cond->>", _, _) => self.cond_thread(arg_nodes, ThreadPos::Last, env, depth),
             ("case", _, _) => self.case_form(arg_nodes, env, depth),
+            ("fn", _, 1..) if args[0].kind() == "vec_lit" => {
+                // Reserve slots for the unknown arguments before looking up captures.
+                let params = forms(args[0]);
+                let fixed = params.iter().take_while(|&&p| self.text(p) != "&").count();
+                if fixed > MAX_SEQUENCE {
+                    return unchecked("parameter-limit");
+                }
+                let body = self.lower_defn_arity(args[0], &args[1..], None, env, depth);
+                fold_lets(
+                    vec![(synthetic_span(), unchecked("external-input")); fixed],
+                    body,
+                )
+            }
             ("let", _, _) => self.let_form(arg_nodes, env, depth),
             ("when", _, 1..) => Expr::IfE {
                 test: Box::new(self.lower(nodes[1], env, depth)),
@@ -1638,29 +1786,28 @@ impl<'a, 'w> Resolver<'a, 'w> {
             all_exprs.push(acc);
         }
         let body = match (op, all_exprs.len()) {
-            ("inc", 1) => Expr::Inc {
-                arg: Box::new(all_exprs.pop().unwrap()),
-            },
-            ("some?", 1) => Expr::SomeQ {
-                arg: Box::new(all_exprs.pop().unwrap()),
-            },
-            ("nil?", 1) => Expr::NotE {
-                arg: Box::new(Expr::SomeQ {
-                    arg: Box::new(all_exprs.pop().unwrap()),
-                }),
-            },
-            ("not", 1) => Expr::NotE {
-                arg: Box::new(all_exprs.pop().unwrap()),
-            },
-            ("first" | "rest" | "next" | "count", 1) => Expr::Collection {
-                op: match op {
-                    "first" => CollectionOp::First,
-                    "rest" => CollectionOp::Rest,
-                    "next" => CollectionOp::Next,
-                    _ => CollectionOp::Count,
-                },
-                arg: Box::new(all_exprs.pop().unwrap()),
-            },
+            (_, 1) if UNARY.contains(&op) => unary(op, all_exprs.pop().unwrap()),
+            (_, n) if UNARY.contains(&op) => arity(op, n),
+            ("vector" | "list" | "hash-map", len) if len <= MAX_SEQUENCE => {
+                constructor(op, &all_exprs)
+            }
+            ("contains?", 2)
+                if matches!(pos, ThreadPos::First) && self.keyword(extra[0]).is_some() =>
+            {
+                let key = self.keyword(extra[0]).unwrap().into();
+                collection(CollectionOp::ContainsKey { key }, all_exprs.remove(0))
+            }
+            ("contains?", n) if n != 2 => arity(op, n),
+            ("into", 2)
+                if matches!(pos, ThreadPos::Last)
+                    && extra[0].kind() == "vec_lit"
+                    && forms(extra[0]).is_empty() =>
+            {
+                collection(CollectionOp::Vec, all_exprs.pop().unwrap())
+            }
+            (_, len) if len <= MAX_SEQUENCE && inspect_arguments(op) => {
+                opaque_call(all_exprs.into_iter())
+            }
             ("get", 2 | 3) => {
                 let mut iter = all_exprs.into_iter();
                 Expr::Get {
@@ -1669,9 +1816,7 @@ impl<'a, 'w> Resolver<'a, 'w> {
                     fallback: Box::new(iter.next().unwrap_or(Expr::Nil)),
                 }
             }
-            ("inc" | "some?" | "nil?" | "not" | "get" | "first" | "rest" | "next" | "count", n) => {
-                arity(op, n)
-            }
+            ("get", n) => arity(op, n),
             ("conj", 1) => all_exprs.pop().unwrap(),
             ("conj", _) => {
                 let mut iter = all_exprs.into_iter();
@@ -3144,6 +3289,106 @@ fn unchecked(reason: &str) -> Expr {
     Expr::Unchecked {
         reason: reason.into(),
     }
+}
+
+fn inspect_arguments(name: &str) -> bool {
+    matches!(name, "mapv" | "reduce" | "into" | "contains?") || EAGER.contains(&name)
+}
+
+fn opaque_call(args: impl DoubleEndedIterator<Item = Expr>) -> Expr {
+    args.rfold(unchecked("unsupported-call"), |rest, first| Expr::Seq {
+        first: Box::new(first),
+        rest: Box::new(rest),
+    })
+}
+
+fn collection(op: CollectionOp, arg: Expr) -> Expr {
+    Expr::Collection {
+        op,
+        arg: Box::new(arg),
+    }
+}
+
+fn unary(name: &str, arg: Expr) -> Expr {
+    use CollectionOp as C;
+    use Predicate as P;
+    let op = match name {
+        "identity" => return arg,
+        "inc" => return Expr::Inc { arg: Box::new(arg) },
+        "some?" => return Expr::SomeQ { arg: Box::new(arg) },
+        "nil?" => return unary("not", unary("some?", arg)),
+        "not" => return Expr::NotE { arg: Box::new(arg) },
+        "dec" => return number(NumericOp::Sub, arg, Expr::Int64 { value: 1 }),
+        "zero?" | "pos?" | "neg?" | "empty?" => {
+            let op = match name {
+                "pos?" => NumericOp::Gt,
+                "neg?" => NumericOp::Lt,
+                _ => NumericOp::Eq,
+            };
+            let input = if name == "empty?" {
+                collection(C::Count, arg)
+            } else {
+                arg
+            };
+            return number(op, input, Expr::Int64 { value: 0 });
+        }
+        "second" | "fnext" => return collection(C::First, collection(C::Next, arg)),
+        "ffirst" => return collection(C::First, collection(C::First, arg)),
+        "nfirst" => return collection(C::Next, collection(C::First, arg)),
+        "nnext" => return collection(C::Next, collection(C::Next, arg)),
+        "first" => C::First,
+        "next" => C::Next,
+        "rest" => C::Rest,
+        "count" => C::Count,
+        "last" => C::Last,
+        "seq" => C::Seq,
+        "vec" => C::Vec,
+        _ => C::Test {
+            pred: match name {
+                "boolean?" => P::Boolean,
+                "integer?" | "int?" | "number?" => P::Integer,
+                "string?" => P::String,
+                "keyword?" => P::Keyword,
+                "vector?" => P::Vector,
+                "map?" => P::Map,
+                "seq?" => P::Seq,
+                "coll?" => P::Coll,
+                "sequential?" => P::Sequential,
+                "true?" => P::TrueQ,
+                "false?" => P::FalseQ,
+                "boolean" => P::Truthy,
+                _ => unreachable!(),
+            },
+        },
+    };
+    collection(op, arg)
+}
+
+fn constructor(name: &str, args: &[Expr]) -> Expr {
+    if name == "hash-map" {
+        let (pairs, rest) = args.as_chunks::<2>();
+        if !rest.is_empty() {
+            return unchecked("unpaired-map-key");
+        }
+        return pairs.iter().fold(Expr::EmptyMap, |map, [k, v]| {
+            assoc(map, k.clone(), v.clone())
+        });
+    }
+    if name == "list" {
+        return collection(
+            CollectionOp::Rest,
+            Expr::VectorCons {
+                value: Box::new(Expr::Nil),
+                rest: Box::new(constructor("vector", args)),
+            },
+        );
+    }
+    args.iter()
+        .rev()
+        .fold(Expr::EmptyVector, |tail, item| Expr::VectorCons {
+            value: Box::new(item.clone()),
+            rest: Box::new(tail),
+        })
 }
 
 fn number(op: NumericOp, left: Expr, right: Expr) -> Expr {

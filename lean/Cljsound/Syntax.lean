@@ -1,7 +1,14 @@
 namespace Cljsound
 
+inductive Predicate where
+  | boolean | integer | string | keyword | vector | map | seq | coll | sequential
+  | trueQ | falseQ | truthy
+  deriving Repr, DecidableEq
+
 inductive CollectionOp where
-  | first | rest | next | count
+  | first | rest | next | count | last | vec | seq
+  | test (pred : Predicate)
+  | containsKey (key : String)
   deriving Repr, DecidableEq
 
 inductive NumericOp where

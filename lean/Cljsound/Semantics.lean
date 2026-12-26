@@ -61,26 +61,56 @@ def consVector (value rest : Val) : Outcome :=
   | .vector entries => .ok (.vector (value :: entries))
   | _ => .error (.unknown "invalid-vector-ast")
 
+def Predicate.apply (pred : Predicate) (v : Val) : Bool :=
+  match pred with
+  | .boolean => match v with | .bool _ => true | _ => false
+  | .integer => match v with | .int64 _ => true | _ => false
+  | .string => match v with | .str _ => true | _ => false
+  | .keyword => match v with | .kw _ => true | _ => false
+  | .vector => match v with | .vector _ => true | _ => false
+  | .map => match v with | .hmap _ => true | _ => false
+  | .seq => match v with | .seq _ => true | _ => false
+  | .coll => match v with | .hmap _ | .vector _ | .seq _ => true | _ => false
+  | .sequential => match v with | .vector _ | .seq _ => true | _ => false
+  | .trueQ => match v with | .bool true => true | _ => false
+  | .falseQ => match v with | .bool false => true | _ => false
+  | .truthy => v.truthy
+
 def collectionValue (op : CollectionOp) (value : Val) : Outcome :=
   let onItems (items : List Val) : Val :=
     match op with
+    | .last => items.reverse.headD .nil
+    | .vec => .vector items
+    | .seq => if items.isEmpty then .nil else .seq items
+    | .test p => .bool (p.apply value)
+    | .containsKey _ => .bool false
     | .first => items.headD .nil
     | .rest => .seq items.tail
     | .next => if items.tail.isEmpty then .nil else .seq items.tail
     | .count => .int64 (Int64.ofNat items.length)
   match value with
   | .nil => .ok (onItems [])
-  | .vector entries | .seq entries => .ok (onItems entries)
+  | .vector entries => .ok (onItems entries)
+  | .seq entries =>
+    match op with
+    | .containsKey _ => .error (.unknown "collection-input")
+    | _ => .ok (onItems entries)
   | .str s =>
     match op with
+    | .test p => .ok (.bool (p.apply value))
     | .count => .ok (.int64 (Int64.ofNat (s.foldl
         (fun total c => total + if c.toNat < 65536 then 1 else 2) 0)))
     | _ => .error (.unknown "collection-input")
   | .hmap entries =>
     match op with
+    | .test p => .ok (.bool (p.apply value))
+    | .containsKey key => .ok (.bool (entries.lookup key).isSome)
     | .count => .ok (.int64 (Int64.ofNat entries.length))
     | _ => .error (.unknown "collection-input")
-  | _ => .error (.unknown "collection-input")
+  | _ =>
+    match op with
+    | .test p => .ok (.bool (p.apply value))
+    | _ => .error (.unknown "collection-input")
 
 def checkedLong (n : Int) : Outcome :=
   if -9223372036854775808 ≤ n ∧ n ≤ 9223372036854775807

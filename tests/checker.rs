@@ -127,3 +127,113 @@ fn editor_positions_and_parallel_diagnostic_filter() {
         .is_none()
     );
 }
+
+#[test]
+fn derived_core_calls_preserve_types_and_report_invalid_operands() {
+    for source in [
+        "(dec 0)",
+        "(identity 1)",
+        "(-> 4 dec clojure.core/dec)",
+        "(inc (:n (hash-map :n nil :n 1)))",
+        "(count (mapv inc [1 2]))",
+        "(count (reduce conj [] [1 2]))",
+        "(count (into [] (list 1 2)))",
+        "(count (vec nil))",
+        "(->> (list 1) (into []) count)",
+        "(let [x 2] (count (mapv clojure.core/dec [x x])))",
+    ] {
+        assert!(
+            matches!(check(source), V::Accepted { ty: T::Int64 }),
+            "{source}"
+        );
+    }
+    for op in [
+        "boolean?",
+        "number?",
+        "integer?",
+        "int?",
+        "string?",
+        "map?",
+        "keyword?",
+        "vector?",
+        "seq?",
+        "sequential?",
+        "coll?",
+        "true?",
+        "false?",
+        "boolean",
+    ] {
+        let source = format!("({op} (if true nil [1]))");
+        assert!(
+            matches!(check(&source), V::Accepted { ty: T::Bool }),
+            "{source}"
+        );
+    }
+    for source in [
+        "(zero? 0)",
+        "(pos? 2)",
+        "(neg? -1)",
+        "(empty? nil)",
+        "(contains? {:n nil} :n)",
+        "(contains? #{:n :k} :k)",
+        "(-> {:n nil} (contains? :n))",
+        "(-> [1] seq vec vector?)",
+    ] {
+        assert!(
+            matches!(check(source), V::Accepted { ty: T::Bool }),
+            "{source}"
+        );
+    }
+    for source in [
+        "(dec nil)",
+        "(zero? false)",
+        "(pos? :a)",
+        "(neg? [])",
+        "(inc (last []))",
+        "(inc (second nil))",
+        "(inc (contains? #{} :n))",
+        "(inc (map? {}))",
+        "(vector? 1 2)",
+        "(contains? {})",
+    ] {
+        assert!(
+            matches!(check(source), V::DefiniteTypeError { .. }),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn higher_order_calls_check_only_resolved_functions_and_lexical_slots() {
+    for source in [
+        "(mapv inc [1 nil])",
+        "(->> [] (mapv (fn [v] (inc nil))))",
+        "(mapv f [(dec nil)])",
+        "(filter (fn [v] (inc nil)) [])",
+        "(let [x nil] (map (fn [v] (inc x)) []))",
+    ] {
+        let doc = Document::check(source.into(), 1).unwrap();
+        assert_eq!(doc.diagnostics(Mode::Standalone).len(), 1, "{source}");
+    }
+    for source in [
+        "(let [inc 0] (mapv inc [nil]))",
+        "(let [x nil] (map (fn [v] (inc v)) []))",
+        "(let [map 0] (map (inc nil) []))",
+        "(ns a (:refer-clojure :only [inc])) (dec nil)",
+        "(ns a (:refer-clojure :exclude [dec])) (mapv dec [nil])",
+        "(mapv inc [#?(:clj nil)])",
+        "(contains? (list 1) :n)",
+        "(contains? #{1} :n)",
+        "(last 2)",
+        "(vec :unsupported)",
+    ] {
+        assert!(matches!(check(source), V::Unchecked { .. }), "{source}");
+        assert!(
+            Document::check(source.into(), 1)
+                .unwrap()
+                .diagnostics(Mode::Standalone)
+                .is_empty(),
+            "{source}"
+        );
+    }
+}

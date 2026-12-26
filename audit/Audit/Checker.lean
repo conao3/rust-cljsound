@@ -26,7 +26,8 @@ private def genExpr : Nat → Gen CoreExpr
     let a ← genExpr fuel
     let b ← genExpr fuel
     let c ← genExpr fuel
-    let collection ← Gen.elements [CollectionOp.first, .rest, .next, .count] (by simp)
+    let collection ← Gen.elements [CollectionOp.first, .rest, .next, .count,
+      .last, .seq, .vec, .test .integer, .containsKey "n"] (by simp)
     let numeric ← Gen.elements [NumericOp.add, .sub, .mul, .lt, .le, .gt, .ge, .eq] (by simp)
     let clantic ← Gen.elements [true, false] (by decide)
     Gen.elements [a, .at ⟨0, 2⟩ a, .inc a, .someQ a, .ifE a b c,
@@ -239,6 +240,12 @@ theorem collectionTy_examples :
     collectionTy .rest (.vector .int64) = some (.seq .int64) ∧
     collectionTy .next (.seq .bool) = some (.union (.seq .bool) .nil) ∧
     collectionTy .count .hmapNil = some .int64 ∧
+    collectionTy .last (.vector .int64) = some (.union .int64 .nil) ∧
+    collectionTy .vec (.seq .str) = some (.vector .str) ∧
+    collectionTy .seq (.vector .bool) = some (.union (.seq .bool) .nil) ∧
+    collectionTy (.containsKey "n") .hmapOpen = some .bool ∧
+    collectionTy (.containsKey "n") (.seq .int64) = none ∧
+    collectionTy (.test .keyword) .int64 = some .bool ∧
     collectionTy .first .str = none := by decide
 
 theorem conjTy_examples :

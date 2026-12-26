@@ -49,7 +49,42 @@ fn call<'a>(node: Node<'_>, text: &'a str) -> Option<&'a str> {
     let name = raw.strip_prefix("clojure.core/").unwrap_or(raw);
     matches!(
         name,
-        "inc"
+        "dec"
+            | "zero?"
+            | "pos?"
+            | "neg?"
+            | "identity"
+            | "second"
+            | "ffirst"
+            | "nfirst"
+            | "fnext"
+            | "nnext"
+            | "last"
+            | "seq"
+            | "vec"
+            | "empty?"
+            | "boolean?"
+            | "integer?"
+            | "int?"
+            | "number?"
+            | "string?"
+            | "keyword?"
+            | "vector?"
+            | "map?"
+            | "seq?"
+            | "coll?"
+            | "sequential?"
+            | "true?"
+            | "false?"
+            | "boolean"
+            | "vector"
+            | "list"
+            | "hash-map"
+            | "contains?"
+            | "mapv"
+            | "reduce"
+            | "into"
+            | "inc"
             | "get"
             | "some?"
             | "first"
@@ -219,25 +254,29 @@ fn measure(source: &str, counts: &mut BTreeMap<String, Calls>) -> serde_json::Va
         };
         let stats = counts.entry(op.into()).or_default();
         stats.total += 1;
-        stats.resolved += usize::from(matches!(
-            sites.get(&span),
-            Some(
-                Expr::Get { .. }
-                    | Expr::Inc { .. }
-                    | Expr::SomeQ { .. }
-                    | Expr::Collection { .. }
-                    | Expr::Assoc { .. }
-                    | Expr::Conj { .. }
-                    | Expr::Numeric { .. }
-                    | Expr::NumericIdentity { .. }
-                    | Expr::EmptyVector
-                    | Expr::Int64 { .. }
-                    | Expr::At { .. }
-                    | Expr::Seq { .. }
-                    | Expr::LetE { .. }
-                    | Expr::WrongArity { .. }
-            )
-        ));
+        stats.resolved += usize::from(
+            matches!(
+                sites.get(&span),
+                Some(
+                    Expr::Get { .. }
+                        | Expr::Inc { .. }
+                        | Expr::SomeQ { .. }
+                        | Expr::Collection { .. }
+                        | Expr::Assoc { .. }
+                        | Expr::Conj { .. }
+                        | Expr::Numeric { .. }
+                        | Expr::NumericIdentity { .. }
+                        | Expr::EmptyVector
+                        | Expr::Int64 { .. }
+                        | Expr::At { .. }
+                        | Expr::VectorCons { .. }
+                        | Expr::EmptyMap
+                        | Expr::LetE { .. }
+                        | Expr::WrongArity { .. }
+                )
+            ) || (matches!(op, "<" | ">" | "<=" | ">=" | "==")
+                && matches!(sites.get(&span), Some(Expr::Seq { .. }))),
+        );
         match verdict {
             Some(Verdict::Accepted { .. }) => stats.accepted += 1,
             Some(Verdict::DefiniteTypeError { .. }) => stats.definite_errors += 1,
@@ -330,4 +369,18 @@ fn measure_corpus() {
         .collect();
     let report = serde_json::json!({"calls": counts, "files": observations});
     serde_json::to_writer_pretty(fs::File::create(output).unwrap(), &report).unwrap();
+}
+
+#[test]
+fn opaque_callbacks_do_not_count_as_verified_calls() {
+    let mut counts = BTreeMap::new();
+    measure(
+        "(mapv f [(dec 2)]) (mapv inc [1]) (into {} [(vec [])]) (reduce f [])",
+        &mut counts,
+    );
+    assert_eq!(counts["mapv"].resolved, 1);
+    assert_eq!(counts["into"].resolved, 0);
+    assert_eq!(counts["reduce"].resolved, 0);
+    assert_eq!(counts["dec"].inferred_types, 1);
+    assert_eq!(counts["vec"].inferred_types, 1);
 }

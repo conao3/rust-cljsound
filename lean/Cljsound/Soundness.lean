@@ -555,18 +555,19 @@ theorem consVector_sound {x xs : Val} {a b : Ty}
   · exact (hasType_join ..).mpr (.inl hx)
   · exact (hasType_join ..).mpr (.inr (hs y hy))
 
-private theorem collectionItems_sound (op : CollectionOp) {items : List Val} {t : Ty}
+private theorem collectionItems_sound (op : CollectionOp) (value : Val) {items : List Val} {t : Ty}
     (h : ∀ x ∈ items, HasType x t) :
     Safe (.ok (match op with
+      | .last => items.reverse.headD .nil
+      | .vec => .vector items
+      | .seq => if items.isEmpty then .nil else .seq items
+      | .test p => .bool (p.apply value)
+      | .containsKey _ => .bool false
       | .first => items.headD .nil
       | .rest => .seq items.tail
       | .next => if items.tail.isEmpty then .nil else .seq items.tail
       | .count => .int64 (Int64.ofNat items.length)))
-      (match op with
-      | .first => join t .nil
-      | .rest => .seq t
-      | .next => join (.seq t) .nil
-      | .count => .int64) := by
+      (itemsTy op t) := by
   have hTail : HasType (.seq items.tail) (.seq t) :=
     ⟨items.tail, rfl, fun x hx => h x (List.mem_of_mem_tail hx)⟩
   cases op with
@@ -583,7 +584,22 @@ private theorem collectionItems_sound (op : CollectionOp) {items : List Val} {t 
     split
     · exact .inr rfl
     · exact .inl hTail
-  | count => exact ⟨_, rfl⟩
+  | last =>
+    change HasType (items.reverse.headD .nil) (join t .nil)
+    rw [hasType_join]
+    cases hr : items.reverse with
+    | nil => exact .inr rfl
+    | cons x xs =>
+      have hx : x ∈ items.reverse := by simp [hr]
+      exact .inl (h x (List.mem_reverse.mp hx))
+  | vec => exact ⟨items, rfl, h⟩
+  | seq =>
+    change HasType (if items.isEmpty then .nil else .seq items) (join (.seq t) .nil)
+    rw [hasType_join]
+    split
+    · exact .inr rfl
+    · exact .inl ⟨items, rfl, h⟩
+  | count | test | containsKey => exact ⟨_, rfl⟩
 
 theorem collectionValue_sound {op : CollectionOp} {val : Val} {input output : Ty}
     (h : collectionTy op input = some output) (hv : HasType val input) :
@@ -595,11 +611,15 @@ theorem collectionValue_sound {op : CollectionOp} {val : Val} {input output : Ty
       simp [collectionTy, hl, hr] at h
     subst output
     exact hv.elim (fun h => safe_join_left (il hl h)) (fun h => safe_join_right (ir hr h))
-  | vector t | seq t =>
+  | vector t =>
     obtain ⟨items, rfl, hv⟩ := hv
     simp [collectionTy] at h
     subst output
-    exact collectionItems_sound op hv
+    exact collectionItems_sound op (.vector items) hv
+  | seq t =>
+    obtain ⟨items, rfl, hv⟩ := hv
+    have hs := collectionItems_sound op (.seq items) hv
+    cases op <;> simp [collectionTy] at h <;> subst output <;> exact hs
   | nil =>
     change val = .nil at hv
     subst val
@@ -608,28 +628,31 @@ theorem collectionValue_sound {op : CollectionOp} {val : Val} {input output : Ty
     · exact ⟨[], rfl, by simp⟩
     · rfl
     · exact ⟨_, rfl⟩
+    · rfl
+    · exact ⟨[], rfl, by simp⟩
+    · rfl
+    · exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
   | str =>
     obtain ⟨s, rfl⟩ := hv
-    cases op <;> simp [collectionTy] at h
-    subst output
-    exact ⟨_, rfl⟩
+    cases op <;> simp [collectionTy] at h <;> subst output <;> exact ⟨_, rfl⟩
   | hmapNil =>
     change val = .hmap [] at hv
     subst val
-    cases op <;> simp [collectionTy] at h
-    subst output
-    exact ⟨_, rfl⟩
+    cases op <;> simp [collectionTy] at h <;> subst output <;> exact ⟨_, rfl⟩
   | hmapOpen =>
     obtain ⟨entries, rfl⟩ := hv
-    cases op <;> simp [collectionTy] at h
-    subst output
-    exact ⟨_, rfl⟩
+    cases op <;> simp [collectionTy] at h <;> subst output <;> exact ⟨_, rfl⟩
   | hmapCons | hmapOpt =>
     obtain ⟨entries, rfl, _, _⟩ := hv
-    cases op <;> simp [collectionTy] at h
-    subst output
-    exact ⟨_, rfl⟩
-  | _ => simp [collectionTy] at h
+    cases op <;> simp [collectionTy] at h <;> subst output <;> exact ⟨_, rfl⟩
+  | bool | int64 | kw =>
+    obtain ⟨_, rfl⟩ := hv
+    cases op <;> simp [collectionTy] at h <;> subst output <;> exact ⟨_, rfl⟩
+  | kwLit k =>
+    change val = .kw k at hv
+    subst val
+    cases op <;> simp [collectionTy] at h <;> subst output <;> exact ⟨_, rfl⟩
 
 private theorem checkedLong_sound (n : Int) : Safe (checkedLong n) .int64 := by
   unfold checkedLong

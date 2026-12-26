@@ -133,7 +133,7 @@ fn oracle_clj_and_oracle_lean_share_exact_case_list_and_lower_consistently() {
         clj_labels, lean_labels,
         "tests/oracle.clj and tests/Oracle.lean case labels must match 1-to-1"
     );
-    assert_eq!(cases.len(), 102);
+    assert_eq!(cases.len(), 117);
 
     let expected_type_errors: HashMap<&str, &str> = HashMap::from([
         ("inc-string", "inc"),
