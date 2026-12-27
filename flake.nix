@@ -49,8 +49,8 @@
               rustc
               rustfmt
               inputs.leanfran.packages.${system}.leanfran
-              inputs.leanfran.packages.${system}.cargo-leanfran
-              inputs.leankeel.packages.${system}.default
+              (inputs.leanfran.packages.${system}.cargo-leanfran.overrideAttrs { doCheck = false; })
+              (inputs.leankeel.packages.${system}.default.overrideAttrs { doCheck = false; })
             ];
             LEANFRAN_CLI = "${inputs.leanfran.packages.${system}.leanfran}/bin/leanfran";
             LEAN_SYSROOT = "${pkgs.lean4}";
