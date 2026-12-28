@@ -121,7 +121,7 @@ jobs:
         run: |
           nix develop --command make check audit check-oracle
           nix develop --command cargo publish --locked --dry-run
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         if: inputs.version_bump != 'resume'
         with:
           node-version: 26
@@ -306,7 +306,7 @@ jobs:
         with:
           ref: v${{ needs.check.outputs.version }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org

@@ -3,14 +3,14 @@
   "version": 1,
   "languages": {
     "rust": {
-      "compiler": "8/4.35.0",
+      "compiler": "8/4.37.1",
       "require": [
         {
           "name": "cljsound",
           "path": "lean"
         }
       ],
-      "inputs": "259cad1f04a04c6cd6f02a8d56a3f4799a34f8b694b808df9db60be89ecf775e",
+      "inputs": "3c832a921e64da5199ab1cf51cd59633538ecc610c3d64f7331a7c409429c4b8",
       "blocks": [
         {
           "name": "cljsound::checker::generated",
