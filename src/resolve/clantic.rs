@@ -409,7 +409,7 @@ impl<'a> Resolver<'a, '_> {
                 schema
             };
             let mut ty = self.clantic_type(field, budget, depth)?;
-            if default_nil && join_ty(ty.clone(), Ty::Nil) != ty {
+            if default_nil && !accepts_nil(&ty) {
                 return None;
             }
             if optional {
@@ -434,6 +434,14 @@ impl<'a> Resolver<'a, '_> {
 
 struct SchemaBudget {
     nodes: usize,
+}
+
+fn accepts_nil(ty: &Ty) -> bool {
+    match ty {
+        Ty::Nil => true,
+        Ty::Union { left, right } => accepts_nil(left) || accepts_nil(right),
+        _ => false,
+    }
 }
 
 fn decode_result(ok: Ty) -> Ty {
