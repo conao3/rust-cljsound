@@ -26,3 +26,8 @@ check-oracle:
 	  $(CLOJURE_ORACLE) > "$$tmp/jvm"; \
 	  diff -u "$$tmp/model" "$$tmp/jvm"; \
 	  echo "Clojure 1.12.8 and Lean agree on $$(wc -l < "$$tmp/model") cases"
+
+.PHONY: check-clantic-oracle
+check-clantic-oracle:
+	cargo build --locked --bin cljsound
+	clojure -Srepro -M:clantic-oracle "$${CARGO_TARGET_DIR:-target}/debug/cljsound"

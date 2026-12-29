@@ -296,7 +296,7 @@ fn check_reports_clantic_lookup_errors_after_successful_validation() {
         r#"(ns app.resolver (:require [conao3.clantic :as c]))
 (def player-schema {:profile {:player/score :int}
                     :bonus [:optional :int]
-                    :limit [:default :int nil]})
+                    :limit [:default :int "0"]})
 (defn typo [raw]
   (inc (:scroe (c/validate {:name :string :score [:default :int 0]} raw))))
 (defn good [raw]
@@ -313,7 +313,7 @@ fn check_reports_clantic_lookup_errors_after_successful_validation() {
 (defn guarded [raw]
   (let [m (c/validate player-schema raw)]
     (if (some? (:bonus m)) (inc (:bonus m)) 0)))
-(defn verbatim-default [raw]
+(defn coerced-default [raw]
   (inc (:limit (c/validate player-schema raw))))
 (defn threaded [raw]
   (-> (c/validate player-schema raw) :profile :player/scroe inc))
@@ -351,7 +351,6 @@ fn check_reports_clantic_lookup_errors_after_successful_validation() {
             (9, "definite-type-error"),
             (14, "definite-type-error"),
             (16, "possible-type-error"),
-            (21, "possible-type-error"),
             (23, "definite-type-error"),
         ],
         "{diagnostics}"

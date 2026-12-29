@@ -148,12 +148,24 @@ The checker recognizes qualified calls and aliases declared with `:require`
 and `:as`. A schema can be an inline plain map or an earlier, uniquely defined
 same-file `def` with a plain map initializer. Supported fields use explicit
 keywords and the types `:int`, `:boolean`, `:string`, `:keyword`, `:nil`,
-nested maps, and one-element vector schemas such as `[:int]`. Map fields may
-use `[:optional T]` or `[:default T literal]` with a supported scalar
-literal. An optional field may be absent or explicitly nil. The type of a
-default includes the actual literal because Clantic inserts it after validating
-the input. Direct binding and destructuring, keyword lookup, and `get` work
-with these return types.
+nested maps, vectors (`[T]` or `[:vector T]`), `[:nullable T]`, `:enum`,
+and `:or`. Literal maps strip extra keys. Embedded Malli `:map` forms are
+open unless marked `{:closed true}`.
+
+Map fields may use `[:optional T]` or `[:default T literal]` with a supported
+scalar literal. An optional field may be absent or explicitly nil. A nullable
+field is required but accepts nil. The checker assumes Clantic decodes and
+validates defaults during compilation, so `[:default :int "0"]` yields an
+integer under lax coercion. Direct binding and destructuring, keyword lookup,
+and `get` work with these return types.
+
+A same-file `def` initialized with `compile-validator` returns the same shape
+when called as a function. The checker accepts literal `{:coercion :strict}`
+and `{:coercion :lax}` options on `validate`, `compile-validator`, and
+`compile-decoder`. It models successful results only.
+
+Run `make check-clantic-oracle` to compare generated checks with JVM Clantic
+at the revision pinned in `deps.edn`.
 
 For Clantic versions with compiled decoders, a same-file `def` initialized
 with `compile-decoder` can also supply the schema for `decode-result`.

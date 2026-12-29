@@ -134,41 +134,52 @@ impl<'a> Resolver<'a, '_> {
             return None;
         }
         let parts = forms(node);
-        let [head, schema, raw] = parts.as_slice() else {
-            return None;
-        };
         if has_conditional_child(&parts) {
             return None;
         }
-        let function = self.clantic_function(*head, env)?;
-        let mut budget = SchemaBudget {
-            nodes: 48,
-            decoder: function == "decode-result",
-        };
-        let ret = match function {
-            "validate" => self.clantic_schema(*schema, node.start_byte(), env, &mut budget)?,
-            "decode-result" => {
-                let decoder = self.clantic_def(*schema, node.start_byte(), env)?;
-                if decoder.kind() != "list_lit" || !plain(decoder) {
-                    return None;
-                }
-                let parts = forms(decoder);
-                let [compile, schema] = parts.as_slice() else {
-                    return None;
-                };
-                if self.clantic_function(*compile, &[])? != "compile-decoder" {
-                    return None;
-                }
-                decode_result(self.clantic_schema(
-                    *schema,
-                    decoder.start_byte(),
-                    &[],
-                    &mut budget,
-                )?)
+        let mut budget = SchemaBudget { nodes: 48 };
+        let (binding, raw, decoder) = match parts.as_slice() {
+            [head, schema, raw, opts @ ..]
+                if self.clantic_function(*head, env)? == "validate" && self.coercion_opts(opts) =>
+            {
+                let ret = self.clantic_schema(*schema, node.start_byte(), env, &mut budget)?;
+                return Some((*raw, ret));
             }
+            [head, decoder, raw] if self.clantic_function(*head, env)? == "decode-result" => {
+                (*decoder, *raw, true)
+            }
+            [validator, raw] => (*validator, *raw, false),
             _ => return None,
         };
-        Some((*raw, ret))
+        let init = self.clantic_def(binding, node.start_byte(), env)?;
+        if init.kind() != "list_lit" || !plain(init) {
+            return None;
+        }
+        let parts = forms(init);
+        let [compile, schema, opts @ ..] = parts.as_slice() else {
+            return None;
+        };
+        let expected = if decoder {
+            "compile-decoder"
+        } else {
+            "compile-validator"
+        };
+        if self.clantic_function(*compile, &[])? != expected || !self.coercion_opts(opts) {
+            return None;
+        }
+        let ty = self.clantic_schema(*schema, init.start_byte(), &[], &mut budget)?;
+        Some((raw, if decoder { decode_result(ty) } else { ty }))
+    }
+
+    fn coercion_opts(&self, opts: &[Node<'_>]) -> bool {
+        match opts {
+            [] => true,
+            [opts] if opts.kind() == "map_lit" && plain(*opts) => {
+                matches!(forms(*opts).as_slice(), [key, value]
+                    if self.text(*key) == ":coercion" && matches!(self.text(*value), ":strict" | ":lax"))
+            }
+            _ => false,
+        }
     }
 
     fn clantic_function(&self, head: Node<'_>, env: &[&'a str]) -> Option<&'a str> {
@@ -334,11 +345,30 @@ impl<'a> Resolver<'a, '_> {
             "map_lit" => self.clantic_map(node, budget, depth + 1),
             "vec_lit" => {
                 let parts = forms(node);
-                let [elem] = parts.as_slice() else {
-                    return None;
+                let elem = match parts.as_slice() {
+                    [elem] => *elem,
+                    [tag, elem] if self.text(*tag) == ":vector" => *elem,
+                    [tag, inner] if self.text(*tag) == ":nullable" => {
+                        return Some(join_ty(
+                            self.clantic_type(*inner, budget, depth + 1)?,
+                            Ty::Nil,
+                        ));
+                    }
+                    [tag, first, rest @ ..] if self.text(*tag) == ":or" && rest.len() < 8 => {
+                        let ty = self.clantic_type(*first, budget, depth + 1)?;
+                        return rest.iter().try_fold(ty, |acc, &branch| {
+                            Some(join_ty(acc, self.clantic_type(branch, budget, depth + 1)?))
+                        });
+                    }
+                    [tag, ..] if matches!(self.text(*tag), ":map" | ":enum") => {
+                        // Malli forms share the schema budget with Clantic shorthand.
+                        budget.nodes = budget.nodes.checked_sub(node.descendant_count() - 1)?;
+                        return schema_type(self.source, node, depth);
+                    }
+                    _ => return None,
                 };
                 Some(Ty::Vector {
-                    elem: Box::new(self.clantic_type(*elem, budget, depth + 1)?),
+                    elem: Box::new(self.clantic_type(elem, budget, depth + 1)?),
                 })
             }
             _ => None,
@@ -359,7 +389,6 @@ impl<'a> Resolver<'a, '_> {
                 return None;
             }
             let mut optional = false;
-            let mut default = None;
             let field = if schema.kind() == "vec_lit" {
                 match forms(schema).as_slice() {
                     [tag, field] if self.text(*tag) == ":optional" => {
@@ -367,7 +396,9 @@ impl<'a> Resolver<'a, '_> {
                         *field
                     }
                     [tag, field, value] if self.text(*tag) == ":default" => {
-                        default = Some(self.clantic_default(*value)?);
+                        if !self.clantic_scalar(*value) {
+                            return None;
+                        }
                         *field
                     }
                     _ => schema,
@@ -379,37 +410,25 @@ impl<'a> Resolver<'a, '_> {
             if optional {
                 ty = join_ty(ty, Ty::Nil);
             }
-            // Legacy validate inserts the default verbatim. The decoder validates
-            // and coerces the default through the same field schema as input.
-            if let Some(default) = default
-                && !budget.decoder
-                && default != ty
-            {
-                ty = join_ty(ty, default);
-            }
             map = hmap_field(key, optional, ty, map);
         }
         Some(map)
     }
 
-    fn clantic_default(&self, node: Node<'_>) -> Option<Ty> {
-        if !plain(node) {
-            return None;
-        }
-        match node.kind() {
-            "nil_lit" => Some(Ty::Nil),
-            "bool_lit" => Some(Ty::Bool),
-            "num_lit" => integer(self.text(node)).map(|_| Ty::Int64),
-            "str_lit" => clojure_string(self.text(node)).map(|_| Ty::Str),
-            "kwd_lit" => self.keyword(node).map(|_| Ty::Kw),
-            _ => None,
-        }
+    fn clantic_scalar(&self, node: Node<'_>) -> bool {
+        plain(node)
+            && match node.kind() {
+                "nil_lit" | "bool_lit" => true,
+                "num_lit" => integer(self.text(node)).is_some(),
+                "str_lit" => clojure_string(self.text(node)).is_some(),
+                "kwd_lit" => self.keyword(node).is_some(),
+                _ => false,
+            }
     }
 }
 
 struct SchemaBudget {
     nodes: usize,
-    decoder: bool,
 }
 
 fn decode_result(ok: Ty) -> Ty {
@@ -436,4 +455,32 @@ fn plain(node: Node<'_>) -> bool {
     !node.has_error()
         && node.child_by_field_name("meta").is_none()
         && node.child_by_field_name("old_meta").is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::document::{Document, Mode};
+
+    #[test]
+    fn validators_coerce_defaults_and_preserve_nullable_fields() {
+        let source = r#"(ns app (:require [conao3.clantic :as c]))
+(def schema {:n [:default :int "0"] :rank [:nullable :int]})
+(def validate-row (c/compile-validator schema {:coercion :lax}))
+(defn direct [raw] (inc (:n (c/validate schema raw))))
+(defn compiled [raw] (inc (:n (validate-row raw))))
+(defn missing [raw] (inc (:unknown (validate-row raw))))
+(defn nullable [raw] (inc (:rank (c/validate schema raw))))
+(defn shadowed [raw validate-row] (inc (:unknown (validate-row raw))))
+"#;
+        let document = Document::check(source.into(), 1).unwrap();
+        let diagnostics = document.diagnostics(Mode::Parallel);
+        let actual: Vec<_> = diagnostics
+            .iter()
+            .map(|d| (d.range.start.line, d.code))
+            .collect();
+        assert_eq!(
+            actual,
+            [(5, "definite-type-error"), (6, "possible-type-error")]
+        );
+    }
 }
