@@ -389,6 +389,7 @@ impl<'a> Resolver<'a, '_> {
                 return None;
             }
             let mut optional = false;
+            let mut default_nil = false;
             let field = if schema.kind() == "vec_lit" {
                 match forms(schema).as_slice() {
                     [tag, field] if self.text(*tag) == ":optional" => {
@@ -399,6 +400,7 @@ impl<'a> Resolver<'a, '_> {
                         if !self.clantic_scalar(*value) {
                             return None;
                         }
+                        default_nil = value.kind() == "nil_lit";
                         *field
                     }
                     _ => schema,
@@ -407,6 +409,9 @@ impl<'a> Resolver<'a, '_> {
                 schema
             };
             let mut ty = self.clantic_type(field, budget, depth)?;
+            if default_nil && join_ty(ty.clone(), Ty::Nil) != ty {
+                return None;
+            }
             if optional {
                 ty = join_ty(ty, Ty::Nil);
             }
@@ -464,12 +469,15 @@ mod tests {
     #[test]
     fn validators_coerce_defaults_and_preserve_nullable_fields() {
         let source = r#"(ns app (:require [conao3.clantic :as c]))
-(def schema {:n [:default :int "0"] :rank [:nullable :int]})
+(def schema {:n [:default :int "0"] :rank [:nullable :int] :opt [:default [:nullable :int] nil]})
+(def invalid-default {:n [:default :int nil]})
 (def validate-row (c/compile-validator schema {:coercion :lax}))
 (defn direct [raw] (inc (:n (c/validate schema raw))))
 (defn compiled [raw] (inc (:n (validate-row raw))))
 (defn missing [raw] (inc (:unknown (validate-row raw))))
 (defn nullable [raw] (inc (:rank (c/validate schema raw))))
+(defn nullable-default [raw] (inc (:opt (c/validate schema raw))))
+(defn unmodeled-nil-default [raw] (inc (:unknown (c/validate invalid-default raw))))
 (defn shadowed [raw validate-row] (inc (:unknown (validate-row raw))))
 "#;
         let document = Document::check(source.into(), 1).unwrap();
@@ -480,7 +488,11 @@ mod tests {
             .collect();
         assert_eq!(
             actual,
-            [(5, "definite-type-error"), (6, "possible-type-error")]
+            [
+                (6, "definite-type-error"),
+                (7, "possible-type-error"),
+                (8, "possible-type-error"),
+            ]
         );
     }
 }
