@@ -10,7 +10,7 @@ inputs:
       Release tag to install, or latest. The default is the release that
       contains this version of the action.
     required: false
-    default: v0.5.0
+    default: v0.6.0
   paths:
     description: Space- or newline-separated files or directories to check
     required: false
